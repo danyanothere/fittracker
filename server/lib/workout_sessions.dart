@@ -15,10 +15,14 @@ import 'errors.dart';
 
 Map<String, Object?> _toJson(Row row) => {
       'id': row['id'],
-      'date': row['date'],
+      'date': row['day'] ?? row['date'],
       'exercises': jsonDecode(row['exercises'] as String),
       'durationMin': row['duration_min'],
       'notes': row['notes'],
+      'entries': jsonDecode(row['entries'] as String),
+      'rpe': row['rpe'],
+      'source': row['source'],
+      'clientId': row['client_id'],
       'createdAt': row['created_at'],
     };
 
@@ -32,10 +36,54 @@ Row? _find(int userId, String? idParam) {
   return rows.isEmpty ? null : rows.first;
 }
 
-List<String> _exercisesField(Map<String, dynamic> body) {
+/// Проверенное тело запроса: одно и то же для POST и PUT.
+class _Input {
+  _Input(this.day, this.entries, this.names, this.duration, this.notes, this.rpe, this.source);
+  final String day, notes, source;
+  final List<Object?> entries;
+  final List<String> names;
+  final int duration;
+  final int? rpe;
+}
+
+/// Возвращает _Input или текст ошибки (String).
+Object _parse(Map<String, dynamic>? body) {
+  if (body == null) return 'Body must be a JSON object';
+  final day = normalizeDay(stringField(body, 'date') ?? '');
+  if (day == null) return 'date must be yyyy-MM-dd';
+
+  final entries = body['entries'] ?? const [];
+  if (entries is! List) return 'entries must be a list';
+  for (final e in entries) {
+    if (e is! Map || e['name'] is! String || e['sets'] is! List) {
+      return 'each entry needs name and sets';
+    }
+    for (final set in e['sets'] as List) {
+      if (set is! Map) return 'set must be an object';
+      for (final key in const ['weight', 'reps', 'seconds']) {
+        final v = set[key];
+        if (v != null && (v is! num || v < 0)) return '$key must be a non-negative number';
+      }
+    }
+  }
+  final duration = body['durationMin'] ?? 0;
+  if (duration is! num || duration < 0) return 'durationMin must be a non-negative number';
+  final rpe = body['rpe'];
+  if (rpe != null && (rpe is! int || rpe < 1 || rpe > 10)) return 'rpe must be 1..10';
+
   final raw = body['exercises'];
-  if (raw is! List) return [];
-  return raw.whereType<String>().toList();
+  final names = entries.isNotEmpty
+      ? [for (final e in entries) (e as Map)['name'] as String]
+      : (raw is List ? raw.whereType<String>().toList() : <String>[]);
+  return _Input(
+    day,
+    entries,
+    names,
+    duration.toInt(),
+    body['notes'] is String ? body['notes'] as String : '',
+    rpe as int?,
+    body['source'] == 'daily' ? 'daily' : 'manual',
+  );
 }
 
 /// GET /workout-sessions?page=1&limit=20&search= -> {items, page, limit, total}
@@ -45,14 +93,14 @@ Future<Response> listSessions(Request request) async {
   final limit = (int.tryParse(query['limit'] ?? '') ?? 20).clamp(1, 100);
   final search = query['search'] ?? '';
 
-  const where = 'user_id = ? AND (date LIKE ? OR notes LIKE ? OR exercises LIKE ?)';
+  const where = 'user_id = ? AND (day LIKE ? OR notes LIKE ? OR exercises LIKE ?)';
   final args = [currentUserId(request), '%$search%', '%$search%', '%$search%'];
 
   final total =
       db.select('SELECT COUNT(*) AS n FROM workout_sessions WHERE $where', args)
           .first['n'] as int;
   final rows = db.select(
-    'SELECT * FROM workout_sessions WHERE $where ORDER BY id DESC LIMIT ? OFFSET ?',
+    'SELECT * FROM workout_sessions WHERE $where ORDER BY day DESC, id DESC LIMIT ? OFFSET ?',
     [...args, limit, (page - 1) * limit],
   );
 
@@ -64,22 +112,32 @@ Future<Response> listSessions(Request request) async {
   });
 }
 
-/// POST /workout-sessions {date, exercises, durationMin, notes} -> 201
+/// POST /workout-sessions {date, entries, durationMin, notes, rpe, source, clientId} -> 201
+/// Повтор с тем же clientId возвращает уже созданную запись, а не дубль.
 Future<Response> createSession(Request request) async {
   final body = await readJsonBody(request);
-  if (body == null) return validationError('Body must be a JSON object');
-  final date = stringField(body, 'date');
-  if (date == null) return validationError('date is required');
-  final exercises = _exercisesField(body);
-  final duration = (body['durationMin'] as num?)?.toInt() ?? 0;
-  final notes = body['notes'] is String ? body['notes'] as String : '';
+  final input = _parse(body);
+  if (input is! _Input) return validationError(input as String);
+  final userId = currentUserId(request);
+
+  final clientId = stringField(body!, 'clientId');
+  if (clientId != null) {
+    final same = db.select(
+      'SELECT * FROM workout_sessions WHERE user_id = ? AND client_id = ?',
+      [userId, clientId],
+    );
+    if (same.isNotEmpty) return jsonResponse(_toJson(same.first), status: 201);
+  }
 
   db.execute(
-    'INSERT INTO workout_sessions (user_id, date, exercises, duration_min, notes, created_at) '
-    'VALUES (?, ?, ?, ?, ?, ?)',
-    [currentUserId(request), date, jsonEncode(exercises), duration, notes, nowIso()],
+    'INSERT INTO workout_sessions (user_id, date, day, exercises, entries, duration_min, '
+    'notes, rpe, source, client_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      userId, input.day, input.day, jsonEncode(input.names), jsonEncode(input.entries),
+      input.duration, input.notes, input.rpe, input.source, clientId, nowIso(),
+    ],
   );
-  final row = _find(currentUserId(request), '${db.lastInsertRowId}')!;
+  final row = _find(userId, '${db.lastInsertRowId}')!;
   return jsonResponse(_toJson(row), status: 201);
 }
 
@@ -95,17 +153,16 @@ Future<Response> updateSession(Request request) async {
   final row = _find(currentUserId(request), request.params['id']);
   if (row == null) return notFound('Session not found');
 
-  final body = await readJsonBody(request);
-  if (body == null) return validationError('Body must be a JSON object');
-  final date = stringField(body, 'date');
-  if (date == null) return validationError('date is required');
-  final exercises = _exercisesField(body);
-  final duration = (body['durationMin'] as num?)?.toInt() ?? 0;
-  final notes = body['notes'] is String ? body['notes'] as String : '';
+  final input = _parse(await readJsonBody(request));
+  if (input is! _Input) return validationError(input as String);
 
   db.execute(
-    'UPDATE workout_sessions SET date = ?, exercises = ?, duration_min = ?, notes = ? WHERE id = ?',
-    [date, jsonEncode(exercises), duration, notes, row['id']],
+    'UPDATE workout_sessions SET date = ?, day = ?, exercises = ?, entries = ?, '
+    'duration_min = ?, notes = ?, rpe = ? WHERE id = ?',
+    [
+      input.day, input.day, jsonEncode(input.names), jsonEncode(input.entries),
+      input.duration, input.notes, input.rpe, row['id'],
+    ],
   );
   final updated = _find(currentUserId(request), '${row['id']}')!;
   return jsonResponse(_toJson(updated));

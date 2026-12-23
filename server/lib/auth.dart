@@ -7,6 +7,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:shelf/shelf.dart';
 
+import 'credentials.dart';
 import 'db.dart';
 import 'errors.dart';
 
@@ -23,22 +24,30 @@ Future<Response> register(Request request) async {
   final body = await readJsonBody(request);
   if (body == null) return validationError('Body must be a JSON object');
 
-  final email = stringField(body, 'email');
+  final email = normalizeEmail(stringField(body, 'email') ?? '');
   final password = stringField(body, 'password');
   final name = stringField(body, 'name');
-  if (email == null || !email.contains('@')) {
-    return validationError('A valid email is required');
+  if (!isEmailShape(email)) {
+    return apiError(400, 'INVALID_EMAIL', 'A valid email is required');
   }
-  if (password == null) return validationError('password is required');
-  if (name == null) return validationError('name is required');
+  final problem = passwordProblem(password ?? '', email);
+  if (problem != null) return apiError(400, 'WEAK_PASSWORD', problem);
+  if (name == null || name.length > 60) {
+    return validationError('name is required, up to 60 characters');
+  }
 
-  final existing = db.select('SELECT id FROM users WHERE email = ?', [email]);
-  if (existing.isNotEmpty) return emailTaken();
+  bool taken() => db
+      .select('SELECT id FROM users WHERE lower(email) = ?', [email]).isNotEmpty;
+  if (taken()) return emailTaken();
+  if (!await domainAcceptsMail(email.split('@').last)) {
+    return apiError(400, 'EMAIL_DOMAIN', 'This domain does not accept mail');
+  }
+  if (taken()) return emailTaken(); // a double tap may register during the DNS check
 
   db.execute(
     'INSERT INTO users (email, password_hash, name, created_at) '
     'VALUES (?, ?, ?, ?)',
-    [email, hashPassword(password), name, nowIso()],
+    [email, hashPassword(password!), name, nowIso()],
   );
   final id = db.lastInsertRowId;
 
@@ -57,7 +66,11 @@ Future<Response> login(Request request) async {
     return unauthorized('Invalid email or password');
   }
 
-  final rows = db.select('SELECT * FROM users WHERE email = ?', [email]);
+  // accounts created before normalization may contain capital letters
+  final rows = db.select(
+    'SELECT * FROM users WHERE lower(email) = ? ORDER BY email = ? DESC',
+    [normalizeEmail(email), email],
+  );
   if (rows.isEmpty) return unauthorized('Invalid email or password');
 
   final user = rows.first;
@@ -132,7 +145,11 @@ int? verifyToken(String token) {
     ) as Map<String, dynamic>;
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     if (now >= (payload['exp'] as int)) return null;
-    return int.parse(payload['sub'] as String);
+    final id = int.parse(payload['sub'] as String);
+    // после смены пароля старые токены не действуют
+    final user = db.select('SELECT valid_from FROM users WHERE id = ?', [id]);
+    if (user.isEmpty || (payload['iat'] as int) < (user.first['valid_from'] as int)) return null;
+    return id;
   } catch (_) {
     return null;
   }

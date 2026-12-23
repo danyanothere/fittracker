@@ -2,6 +2,6 @@
 .dart_tool/
 
 # Runtime data (created automatically on first start)
-app.db
+*.db
 app.db-*
 uploads/

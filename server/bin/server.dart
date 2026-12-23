@@ -14,7 +14,10 @@ import 'package:server/db.dart';
 import 'package:server/errors.dart';
 import 'package:server/exercises.dart';
 import 'package:server/files.dart';
+import 'package:server/measurements.dart';
 import 'package:server/notes.dart';
+import 'package:server/password_reset.dart';
+import 'package:server/planning.dart';
 import 'package:server/workout_sessions.dart';
 
 Future<void> main() async {
@@ -28,6 +31,8 @@ Future<void> main() async {
         ..get('/health', (Request r) => jsonResponse({'status': 'ok'}))
         ..post('/auth/register', register)
         ..post('/auth/login', login)
+        ..post('/auth/forgot', forgotPassword)
+        ..post('/auth/reset', resetPassword)
         ..get('/me', requireAuth(me))
         // Notes: the example entity. Register your own routes the same way.
         ..get('/notes', requireAuth(listNotes))
@@ -35,15 +40,28 @@ Future<void> main() async {
         ..get('/notes/<id>', requireAuth(getNote))
         ..put('/notes/<id>', requireAuth(updateNote))
         ..delete('/notes/<id>', requireAuth(deleteNote))
-        // FitTrack: справочник упражнений (только чтение)
+        // FitTrack: справочник упражнений и свои упражнения
         ..get('/exercises', requireAuth(listExercises))
+        ..post('/exercises', requireAuth(createExercise))
         ..get('/exercises/<id>', requireAuth(getExercise))
+        ..delete('/exercises/<id>', requireAuth(deleteExercise))
         // FitTrack: тренировки пользователя (CRUD)
         ..get('/workout-sessions', requireAuth(listSessions))
         ..post('/workout-sessions', requireAuth(createSession))
         ..get('/workout-sessions/<id>', requireAuth(getSession))
         ..put('/workout-sessions/<id>', requireAuth(updateSession))
         ..delete('/workout-sessions/<id>', requireAuth(deleteSession))
+        // FitTrack: данные для подбора тренировки дня
+        ..get('/profile', requireAuth(getProfile))
+        ..put('/profile', requireAuth(putProfile))
+        ..get('/checkins', requireAuth(listCheckins))
+        ..put('/checkins/<day>', requireAuth(putCheckin))
+        ..get('/sport-events', requireAuth(listEvents))
+        ..post('/sport-events', requireAuth(createEvent))
+        ..delete('/sport-events/<id>', requireAuth(deleteEvent))
+        ..get('/measurements', requireAuth(listMeasurements))
+        ..put('/measurements/<day>', requireAuth(putMeasurement))
+        ..delete('/measurements/<day>', requireAuth(deleteMeasurement))
         ..post('/files', requireAuth(uploadFile))
         ..get('/files/<id>', downloadFile);
 
