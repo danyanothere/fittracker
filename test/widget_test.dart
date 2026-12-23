@@ -9,7 +9,7 @@ void main() {
     router = GoRouter(initialLocation: '/login', routes: buildRoutes());
     await tester.pumpWidget(const FitTrackApp());
 
-    expect(find.text('FitTrack'), findsOneWidget);
+    expect(find.text('С ВОЗВРАЩЕНИЕМ'), findsOneWidget);
     expect(find.text('Войти'), findsOneWidget);
   });
 }

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/exercise.dart';
+import '../theme.dart';
+import 'body_figure.dart';
 
 // Карточка упражнения. Используется в каталоге и в форме новой сессии.
 class ExerciseCard extends StatelessWidget {
@@ -14,46 +17,54 @@ class ExerciseCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     return Card(
       child: InkWell(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(16),
           child: Row(
             children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 56,
+                height: 68,
+                padding: const EdgeInsets.symmetric(vertical: 6),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(14),
+                  color: context.c.high,
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text(
-                  exercise.name.isEmpty ? '?' : exercise.name[0],
-                  style: text.titleLarge?.copyWith(color: scheme.onPrimaryContainer),
+                child: BodyFigure(
+                  view: BodyFigure.viewFor(exercise.muscleGroup),
+                  colors: {
+                    if (exercise.muscleGroup == fullBodyGroup)
+                      for (final m in trackedMuscles) m: context.c.accent
+                    else
+                      exercise.muscleGroup: context.c.accent,
+                    if (exercise.isMobility)
+                      for (final m in exercise.secondary.keys) m: context.c.blue,
+                  },
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 16),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       exercise.name,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     Text(
-                      exercise.muscleGroup,
+                      exercise.own ? '${exercise.muscleGroup}, своё' : exercise.muscleGroup,
                       style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                     ),
                   ],
                 ),
               ),
               if (onTap != null)
-                Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                Icon(LucideIcons.chevronRight, color: scheme.onSurfaceVariant),
             ],
           ),
         ),

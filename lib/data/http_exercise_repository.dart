@@ -1,77 +1,68 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-import 'package:http/http.dart' as http;
-import 'result.dart';
-import 'token_store.dart';
-import 'api_message.dart';
+import 'api_client.dart';
 import 'exercise_repository.dart';
+import 'local_store.dart';
+import 'result.dart';
 import '../models/exercise.dart';
 
-// http-реализация интерфейса ExerciseRepository из L4. Справочник, только чтение.
+// Справочник с сервера. Последняя полная копия лежит на телефоне:
+// без сети каталог, поиск и подбор тренировки продолжают работать.
 class HttpExerciseRepository implements ExerciseRepository {
-  HttpExerciseRepository(this.baseUrl, this.tokens, {this.onUnauthorized});
-  final String baseUrl;
-  final TokenStore tokens;
-  final void Function()? onUnauthorized; // решает корень: назад на login
-  static const _timeout = Duration(seconds: 8);
+  HttpExerciseRepository(this.api, this.store);
+  final ApiClient api;
+  final LocalStore store;
+  static const _cache = 'exercises';
 
-  Future<Map<String, String>> _headers() async => {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Authorization': 'Bearer ${await tokens.read() ?? ''}',
-      };
+  static List<Exercise> _items(dynamic j) => (j['items'] as List)
+      .map((e) => Exercise.fromJson(e as Map<String, dynamic>))
+      .toList();
 
-  // 401 = пропуск умер: token выбрасывается, корень навигирует на login
-  Future<String> _sessionDied() async {
-    await tokens.clear();
-    onUnauthorized?.call();
-    return 'Сессия истекла — войдите снова';
+  @override
+  Future<Result<List<Exercise>>> fetchAll(
+      {int page = 1, int limit = 20, String? search, String? group}) async {
+    final result = await api.get('/exercises', _items, query: {
+      'page': '$page',
+      'limit': '$limit',
+      if (search != null && search.isNotEmpty) 'search': search,
+      if (group != null && group.isNotEmpty) 'group': group,
+    });
+    if (result case Err(offline: true)) {
+      final saved = await _cached();
+      if (saved.isEmpty) return result;
+      final q = (search ?? '').trim().toLowerCase();
+      final found = saved.where((e) =>
+          (group == null || group.isEmpty || e.muscleGroup == group) &&
+          (e.name.toLowerCase().contains(q) || e.muscleGroup.toLowerCase().contains(q)));
+      return Ok(found.skip((page - 1) * limit).take(limit).toList());
+    }
+    return result;
   }
 
   @override
-  Future<Result<List<Exercise>>> fetchAll({int page = 1, int limit = 20, String? search}) async {
-    try {
-      // адрес получает query-параметры: пагинация и поиск идут НА СЕРВЕР
-      final uri = Uri.parse('$baseUrl/exercises').replace(queryParameters: {
-        'page': '$page',
-        'limit': '$limit',
-        if (search != null && search.isNotEmpty) 'search': search,
-      });
-      final res = await http.get(uri, headers: await _headers()).timeout(_timeout);
-      if (res.statusCode == 401) return Err(await _sessionDied());
-      if (res.statusCode != 200) return Err(apiMessage(res)); // слой 2
-      final data = jsonDecode(res.body) as Map<String, dynamic>; // конверт
-      return Ok((data['items'] as List)
-          .map((e) => Exercise.fromJson(e as Map<String, dynamic>))
-          .toList());
-    } on SocketException {
-      return const Err('Нет сети — повторите попытку');
-    } on TimeoutException {
-      return const Err('Сервер не отвечает');
-    } on FormatException {
-      return const Err('Ответ не тот, что обещан');
-    } on TypeError {
-      return const Err('Ответ не тот, что обещан');
+  Future<Result<List<Exercise>>> fetchLibrary() async {
+    final all = <Exercise>[];
+    for (var page = 1;; page++) {
+      final result = await api.get('/exercises', _items, query: {'page': '$page', 'limit': '100'});
+      switch (result) {
+        case Ok(:final value):
+          all.addAll(value);
+          if (value.length < 100) {
+            await store.write(_cache, all.map((e) => e.toJson()).toList());
+            return Ok(all);
+          }
+        case Err(:final offline):
+          final saved = offline ? await _cached() : const <Exercise>[];
+          return saved.isEmpty ? result : Ok(saved);
+      }
     }
   }
 
   @override
-  Future<Result<Exercise>> fetchById(int id) async {
-    try {
-      final res = await http
-          .get(Uri.parse('$baseUrl/exercises/$id'), headers: await _headers())
-          .timeout(_timeout);
-      if (res.statusCode == 401) return Err(await _sessionDied());
-      if (res.statusCode != 200) return Err(apiMessage(res));
-      return Ok(Exercise.fromJson(jsonDecode(res.body) as Map<String, dynamic>));
-    } on SocketException {
-      return const Err('Нет сети — повторите попытку');
-    } on TimeoutException {
-      return const Err('Сервер не отвечает');
-    } on FormatException {
-      return const Err('Ответ не тот, что обещан');
-    } on TypeError {
-      return const Err('Ответ не тот, что обещан');
-    }
-  }
+  Future<Result<Exercise>> create(Exercise draft) => api.post(
+      '/exercises', draft.toJson(), (j) => Exercise.fromJson(j as Map<String, dynamic>));
+
+  @override
+  Future<Result<void>> delete(int id) => api.delete('/exercises/$id');
+
+  Future<List<Exercise>> _cached() async =>
+      (await store.readList(_cache)).map(Exercise.fromJson).toList();
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+: у системной заставки свой цвет фона -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:windowSplashScreenBackground">@color/app_background</item>
+    </style>
+    <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
+        <!-- без системной рамки при вводе с клавиатуры -->
+        <item name="android:defaultFocusHighlightEnabled" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="26">false</item>
+        <item name="android:windowBackground">@color/app_background</item>
+    </style>
+</resources>

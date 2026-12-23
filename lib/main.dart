@@ -1,110 +1,90 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import 'app_loader.dart';
 import 'router.dart';
+import 'theme.dart';
+import 'data/api_client.dart';
 import 'data/api_config.dart';
-import 'data/token_store.dart';
 import 'data/auth_api.dart';
 import 'data/http_exercise_repository.dart';
 import 'data/http_session_repository.dart';
+import 'data/local_store.dart';
+import 'data/profile_repository.dart';
+import 'data/reminders.dart';
+import 'data/sleep_source.dart';
+import 'data/token_store.dart';
+import 'models/app_settings.dart';
 import 'models/catalog_model.dart';
 import 'models/diary_model.dart';
+import 'models/profile_model.dart';
+import 'models/today_model.dart';
+import 'models/workout_model.dart';
 
 // Корень композиции: ЗДЕСЬ (и только здесь) выбирается источник данных.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // лицензии шрифтов: видны в стандартном окне лицензий
+  LicenseRegistry.addLicense(() async* {
+    for (final (name, file) in const [
+      ('Sofia Sans Extra Condensed', 'sofiasansextracondensed-OFL'),
+      ('Sofia Sans', 'sofiasans-OFL'),
+    ]) {
+      yield LicenseEntryWithLineBreaks(
+          [name], await rootBundle.loadString('assets/licenses/$file.txt'));
+    }
+  });
   final tokens = TokenStore();
   final loggedIn = await tokens.read() != null; // запуск решает по token-у
 
   router = GoRouter(
-    initialLocation: loggedIn ? '/catalog' : '/login',
+    initialLocation: loggedIn ? '/today' : '/login',
     routes: buildRoutes(),
   );
 
-  void onUnauthorized() => router.go('/login');
-  final exerciseRepo = HttpExerciseRepository(apiBase, tokens, onUnauthorized: onUnauthorized);
-  final sessionRepo = HttpSessionRepository(apiBase, tokens, onUnauthorized: onUnauthorized);
+  final api = ApiClient(apiBase, tokens, onUnauthorized: () => router.go('/login'));
+  final store = LocalStore(tokens);
+  final catalog = CatalogModel(HttpExerciseRepository(api, store));
+  final diary = DiaryModel(HttpSessionRepository(api, store));
+  final profiles = ProfileRepository(api, store);
+  final profile = ProfileModel(profiles);
+  final today = TodayModel(catalog: catalog, diary: diary, profile: profile, store: store);
+  final workout = WorkoutModel(store);
+  final settings = AppSettings();
+  await settings.load();
+  final sleep = SleepSource();
+  await sleep.load();
+  final reminders = Reminders();
+  await reminders.init();
+  final loader = AppLoader(
+    catalog: catalog,
+    diary: diary,
+    profile: profile,
+    today: today,
+    workout: workout,
+    reminders: reminders,
+  );
+  if (loggedIn) loader.enter(); // без await: экран показывает загрузку сам
 
   runApp(
     MultiProvider(
       providers: [
-        Provider<AuthApi>(create: (_) => AuthApi(apiBase, tokens)),
-        ChangeNotifierProvider(create: (_) => CatalogModel(exerciseRepo)..load()),
-        ChangeNotifierProvider(create: (_) => DiaryModel(sessionRepo)..load()),
+        ChangeNotifierProvider.value(value: settings),
+        Provider.value(value: AuthApi(api)),
+        Provider.value(value: loader),
+        Provider.value(value: profiles),
+        ChangeNotifierProvider.value(value: sleep),
+        ChangeNotifierProvider.value(value: catalog),
+        ChangeNotifierProvider.value(value: diary),
+        ChangeNotifierProvider.value(value: profile),
+        ChangeNotifierProvider.value(value: today),
+        ChangeNotifierProvider.value(value: workout),
+        ChangeNotifierProvider.value(value: reminders),
       ],
       child: const FitTrackApp(),
-    ),
-  );
-}
-
-// Тёмная тема с лаймовым акцентом. Вся палитра выводится из seed (L2).
-ThemeData _buildTheme() {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFFB0F02C), // лаймовый seed под спортивный домен
-    brightness: Brightness.dark,
-  );
-  final base = ThemeData(colorScheme: scheme, useMaterial3: true);
-  return base.copyWith(
-    scaffoldBackgroundColor: scheme.surface,
-    textTheme: base.textTheme.copyWith(
-      titleLarge: base.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-      headlineSmall: base.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-      headlineMedium: base.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
-    ),
-    appBarTheme: AppBarTheme(
-      backgroundColor: scheme.surface,
-      surfaceTintColor: Colors.transparent,
-      centerTitle: false,
-      toolbarHeight: 68,
-      titleTextStyle: base.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-    ),
-    cardTheme: CardThemeData(
-      color: scheme.surfaceContainerHigh,
-      elevation: 0,
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-    ),
-    chipTheme: ChipThemeData(
-      shape: const StadiumBorder(),
-      side: BorderSide(color: scheme.outlineVariant),
-      backgroundColor: scheme.surfaceContainerHigh,
-      selectedColor: scheme.primaryContainer,
-      showCheckmark: false,
-      labelStyle: TextStyle(color: scheme.onSurface),
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: scheme.surfaceContainerHigh,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: scheme.primary, width: 2),
-      ),
-    ),
-    filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(52),
-        shape: const StadiumBorder(),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
-      ),
-    ),
-    floatingActionButtonTheme: const FloatingActionButtonThemeData(
-      shape: StadiumBorder(),
-    ),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: scheme.surfaceContainer,
-      indicatorColor: scheme.primaryContainer,
-      labelTextStyle: WidgetStatePropertyAll(
-        TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-      ),
     ),
   );
 }
@@ -117,7 +97,10 @@ class FitTrackApp extends StatelessWidget {
     return MaterialApp.router(
       title: 'FitTrack',
       debugShowCheckedModeBanner: false,
-      theme: _buildTheme(),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      themeMode: context.watch<AppSettings?>()?.themeMode ?? ThemeMode.dark,
+      themeAnimationDuration: const Duration(milliseconds: 250),
       // русская локализация — красивый календарь и даты на русском
       locale: const Locale('ru'),
       supportedLocales: const [Locale('ru'), Locale('en')],

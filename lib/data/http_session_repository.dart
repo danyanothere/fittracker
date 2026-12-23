@@ -1,134 +1,108 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-import 'package:http/http.dart' as http;
+import 'dart:math';
+import 'api_client.dart';
+import 'local_store.dart';
 import 'result.dart';
-import 'token_store.dart';
-import 'api_message.dart';
 import 'session_repository.dart';
 import '../models/workout_session.dart';
 
-// http-реализация интерфейса SessionRepository из L4 (CRUD тренировок).
+// Тренировки на сервере + очередь на телефоне.
+// Нет сети: тренировка попадает в очередь и уходит на сервер при следующей
+// загрузке. clientId не даёт серверу записать её дважды.
 class HttpSessionRepository implements SessionRepository {
-  HttpSessionRepository(this.baseUrl, this.tokens, {this.onUnauthorized});
-  final String baseUrl;
-  final TokenStore tokens;
-  final void Function()? onUnauthorized;
-  static const _timeout = Duration(seconds: 8);
+  HttpSessionRepository(this.api, this.store);
+  final ApiClient api;
+  final LocalStore store;
+  static const _cache = 'sessions';
+  static const _outbox = 'sessions_outbox';
+  static final _random = Random.secure();
 
-  Future<Map<String, String>> _headers() async => {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Authorization': 'Bearer ${await tokens.read() ?? ''}',
-      };
+  static WorkoutSession _one(dynamic j) => WorkoutSession.fromJson(j as Map<String, dynamic>);
 
-  Future<String> _sessionDied() async {
-    await tokens.clear();
-    onUnauthorized?.call();
-    return 'Сессия истекла — войдите снова';
-  }
+  static String _newClientId() =>
+      List.generate(4, (_) => _random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0')).join();
+
+  Future<List<WorkoutSession>> _read(String key) async =>
+      (await store.readList(key)).map(WorkoutSession.fromJson).toList();
+
+  Future<void> _write(String key, List<WorkoutSession> items) =>
+      store.write(key, items.map((s) => s.toJson()).toList());
 
   @override
-  Future<Result<List<WorkoutSession>>> fetchAll() async {
-    try {
-      final res = await http
-          .get(Uri.parse('$baseUrl/workout-sessions?limit=100'), headers: await _headers())
-          .timeout(_timeout);
-      if (res.statusCode == 401) return Err(await _sessionDied());
-      if (res.statusCode != 200) return Err(apiMessage(res));
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
-      return Ok((data['items'] as List)
-          .map((e) => WorkoutSession.fromJson(e as Map<String, dynamic>))
-          .toList());
-    } on SocketException {
-      return const Err('Нет сети — повторите попытку');
-    } on TimeoutException {
-      return const Err('Сервер не отвечает');
-    } on FormatException {
-      return const Err('Ответ не тот, что обещан');
-    } on TypeError {
-      return const Err('Ответ не тот, что обещан');
+  Future<Result<SessionList>> fetchAll() async {
+    await _flush();
+    final all = <WorkoutSession>[];
+    for (var page = 1;; page++) {
+      final result = await api.get(
+        '/workout-sessions',
+        (j) => (j['items'] as List).map(_one).toList(),
+        query: {'page': '$page', 'limit': '100'},
+      );
+      switch (result) {
+        case Ok(:final value):
+          all.addAll(value);
+          if (value.length < 100) {
+            await _write(_cache, all);
+            return Ok((items: _merge(await _read(_outbox), all), fromCache: false));
+          }
+        case Err(:final msg, :final offline):
+          // null: кэша нет вообще (первый запуск без сети), это честная ошибка
+          final hasCache = await store.read(_cache) != null;
+          final pending = await _read(_outbox);
+          if (!offline || (!hasCache && pending.isEmpty)) return Err(msg, offline: offline);
+          return Ok((items: _merge(pending, await _read(_cache)), fromCache: true));
+      }
     }
   }
 
-  @override
-  Future<Result<WorkoutSession>> fetchById(int id) async {
-    try {
-      final res = await http
-          .get(Uri.parse('$baseUrl/workout-sessions/$id'), headers: await _headers())
-          .timeout(_timeout);
-      if (res.statusCode == 401) return Err(await _sessionDied());
-      if (res.statusCode != 200) return Err(apiMessage(res));
-      return Ok(WorkoutSession.fromJson(jsonDecode(res.body) as Map<String, dynamic>));
-    } on SocketException {
-      return const Err('Нет сети — повторите попытку');
-    } on TimeoutException {
-      return const Err('Сервер не отвечает');
-    } on FormatException {
-      return const Err('Ответ не тот, что обещан');
-    } on TypeError {
-      return const Err('Ответ не тот, что обещан');
-    }
+  static List<WorkoutSession> _merge(List<WorkoutSession> pending, List<WorkoutSession> saved) {
+    final known = {for (final s in saved) ?s.clientId};
+    return [...pending.where((s) => !known.contains(s.clientId)), ...saved]
+      ..sort((a, b) => b.day.compareTo(a.day));
   }
 
   @override
   Future<Result<WorkoutSession>> create(WorkoutSession session) async {
-    try {
-      final res = await http
-          .post(Uri.parse('$baseUrl/workout-sessions'),
-              headers: await _headers(), body: jsonEncode(session.toJson()))
-          .timeout(_timeout);
-      if (res.statusCode == 401) return Err(await _sessionDied());
-      if (res.statusCode != 201) return Err(apiMessage(res)); // хороший статус 201
-      return Ok(WorkoutSession.fromJson(jsonDecode(res.body) as Map<String, dynamic>));
-    } on SocketException {
-      return const Err('Нет сети — повторите попытку');
-    } on TimeoutException {
-      return const Err('Сервер не отвечает');
-    } on FormatException {
-      return const Err('Ответ не тот, что обещан');
-    } on TypeError {
-      return const Err('Ответ не тот, что обещан');
-    }
-  }
-
-  @override
-  Future<Result<WorkoutSession>> update(WorkoutSession session) async {
-    try {
-      final res = await http
-          .put(Uri.parse('$baseUrl/workout-sessions/${session.id}'),
-              headers: await _headers(), body: jsonEncode(session.toJson()))
-          .timeout(_timeout);
-      if (res.statusCode == 401) return Err(await _sessionDied());
-      if (res.statusCode != 200) return Err(apiMessage(res));
-      return Ok(WorkoutSession.fromJson(jsonDecode(res.body) as Map<String, dynamic>));
-    } on SocketException {
-      return const Err('Нет сети — повторите попытку');
-    } on TimeoutException {
-      return const Err('Сервер не отвечает');
-    } on FormatException {
-      return const Err('Ответ не тот, что обещан');
-    } on TypeError {
-      return const Err('Ответ не тот, что обещан');
+    final draft = session.copyWith(clientId: session.clientId ?? _newClientId());
+    final result = await api.post('/workout-sessions', draft.toJson(), _one);
+    switch (result) {
+      case Ok(:final value):
+        await _write(_cache, [value, ...await _read(_cache)]);
+        return result;
+      case Err(offline: true):
+        final pending = await _read(_outbox);
+        // отрицательный id: запись живёт только на телефоне
+        final minId = pending.fold(0, (m, s) => s.id < m ? s.id : m);
+        final local = draft.copyWith(id: minId - 1);
+        await _write(_outbox, [...pending, local]);
+        return Ok(local);
+      case Err():
+        return result;
     }
   }
 
   @override
   Future<Result<void>> delete(int id) async {
-    try {
-      final res = await http
-          .delete(Uri.parse('$baseUrl/workout-sessions/$id'), headers: await _headers())
-          .timeout(_timeout);
-      if (res.statusCode == 401) return Err(await _sessionDied());
-      if (res.statusCode != 204) return Err(apiMessage(res)); // 204: тело пустое
-      return const Ok(null); // без jsonDecode на пустом теле
-    } on SocketException {
-      return const Err('Нет сети — повторите попытку');
-    } on TimeoutException {
-      return const Err('Сервер не отвечает');
-    } on FormatException {
-      return const Err('Ответ не тот, что обещан');
-    } on TypeError {
-      return const Err('Ответ не тот, что обещан');
+    if (id < 0) {
+      await _write(_outbox, (await _read(_outbox)).where((s) => s.id != id).toList());
+      return const Ok(null);
+    }
+    final result = await api.delete('/workout-sessions/$id');
+    if (result is Ok) {
+      await _write(_cache, (await _read(_cache)).where((s) => s.id != id).toList());
+    }
+    return result;
+  }
+
+  // отправка очереди; при первом же обрыве останавливаемся
+  Future<void> _flush() async {
+    for (final s in await _read(_outbox)) {
+      final result = await api.post('/workout-sessions', s.toJson(), _one);
+      if (result case Err(offline: true)) return;
+      if (result is Ok) {
+        // очередь перечитывается: за время запроса в неё могли добавить
+        final rest = (await _read(_outbox)).where((x) => x.clientId != s.clientId).toList();
+        await _write(_outbox, rest);
+      }
     }
   }
 }

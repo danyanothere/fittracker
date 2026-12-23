@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../models/catalog_model.dart';
 import '../models/exercise.dart';
 import '../widgets/exercise_card.dart';
-import '../widgets/muscle_figure.dart';
+import '../theme.dart';
+import '../widgets/body_figure.dart';
 import '../widgets/error_view.dart';
-
-// группы, которые умеет подсвечивать силуэт (подмножество muscleGroups)
-const _figureGroups = {'Ноги', 'Грудь', 'Спина', 'Плечи', 'Кор'};
 
 // Каталог упражнений: данные с сервера, три состояния, поиск и пагинация на сервере.
 class CatalogScreen extends StatelessWidget {
@@ -31,41 +30,50 @@ class CatalogScreen extends StatelessWidget {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Каталог упражнений')),
+      appBar: AppBar(
+        title: const Heading('Упражнения'),
+        actions: [
+          IconButton(
+            tooltip: 'Добавить своё упражнение',
+            icon: const Icon(LucideIcons.plus),
+            onPressed: () => context.push('/catalog/new'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
             child: TextField(
               textInputAction: TextInputAction.search,
               decoration: const InputDecoration(
                 hintText: 'Поиск упражнения',
-                prefixIcon: Icon(Icons.search),
+                prefixIcon: Icon(LucideIcons.search),
               ),
               // поиск уходит НА СЕРВЕР
               onSubmitted: (q) => context.read<CatalogModel>().load(search: q),
             ),
           ),
-          _muscleCard(context, model),
           SizedBox(
             height: 48,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               itemCount: muscleGroups.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 final group = muscleGroups[index];
                 final selected = group == 'Все'
-                    ? model.search.isEmpty
-                    : model.search == group;
+                    ? model.group.isEmpty
+                    : model.group == group;
                 return FilterChip(
                   label: Text(group),
                   selected: selected,
                   // чип фильтрует через серверный поиск
                   onSelected: (_) => context
                       .read<CatalogModel>()
-                      .load(search: group == 'Все' ? '' : group),
+                      .load(group: group == 'Все' ? '' : group),
                 );
               },
             ),
@@ -76,65 +84,31 @@ class CatalogScreen extends StatelessWidget {
     );
   }
 
-  // карточка с силуэтом тела: тап по мышце фильтрует каталог (тот же серверный поиск)
-  Widget _muscleCard(BuildContext context, CatalogModel model) {
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final sel = _figureGroups.contains(model.search) ? model.search : null;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Card(
+  // выбор группы на манекене: тап по мышце фильтрует каталог на сервере
+  void _pickMuscle(BuildContext context, CatalogModel model) {
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
+              Heading('Нажми на мышцу', style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 28),
               SizedBox(
-                width: 108,
-                child: MuscleFigure(
-                  selected: sel,
-                  onSelect: (g) => context.read<CatalogModel>().load(search: g),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Группы мышц',
-                        style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Нажми на часть тела, чтобы показать нужные упражнения',
-                      style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 14),
-                    if (sel != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: scheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(sel,
-                            style: text.labelLarge
-                                ?.copyWith(color: scheme.onPrimaryContainer)),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: () => context.read<CatalogModel>().load(search: ''),
-                        icon: const Icon(Icons.close, size: 18),
-                        label: const Text('Сбросить'),
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: const Size(0, 0),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                      ),
-                    ] else
-                      Text('Группа не выбрана',
-                          style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-                  ],
+                height: 340,
+                child: BodyFigure(
+                  colors: {
+                    if (trackedMuscles.contains(model.group)) model.group: ctx.c.accent,
+                  },
+                  onSelect: (g) {
+                    model.load(group: g);
+                    Navigator.pop(ctx);
+                  },
                 ),
               ),
             ],
@@ -144,14 +118,48 @@ class CatalogScreen extends StatelessWidget {
     );
   }
 
+  Widget _muscleCard(BuildContext context, CatalogModel model) => Padding(
+        padding: const EdgeInsets.only(bottom: 24),
+        child: Card(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => _pickMuscle(context, model),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+              child: Row(
+                children: [
+                  SizedBox(
+                    height: 96,
+                    child: BodyFigure(
+                      colors: {
+                        if (trackedMuscles.contains(model.group)) model.group: context.c.accent,
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Text('Выбрать мышцу на теле',
+                        style: Theme.of(context).textTheme.titleMedium),
+                  ),
+                  Icon(LucideIcons.chevronRight, color: context.c.muted),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
   Widget _list(BuildContext context, CatalogModel model) {
     final items = model.exercises;
+    if (items.isEmpty) return const Center(child: Text('Ничего не найдено'));
     return RefreshIndicator(
       onRefresh: () => context.read<CatalogModel>().load(),
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
-        itemCount: items.length + (model.hasMore ? 1 : 0),
-        itemBuilder: (context, index) {
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+        itemCount: items.length + 1 + (model.hasMore ? 1 : 0),
+        itemBuilder: (context, i) {
+          if (i == 0) return _muscleCard(context, model);
+          final index = i - 1;
           if (index >= items.length) {
             // хвост: просим следующую страницу и показываем маленький спиннер
             context.read<CatalogModel>().loadMore();
@@ -162,7 +170,7 @@ class CatalogScreen extends StatelessWidget {
           }
           final Exercise exercise = items[index];
           return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: 12),
             child: ExerciseCard(
               exercise: exercise,
               onTap: () => context.push('/catalog/${exercise.id}'),

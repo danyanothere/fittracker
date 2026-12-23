@@ -1,17 +1,10 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-import 'package:http/http.dart' as http;
+import 'api_client.dart';
 import 'result.dart';
-import 'token_store.dart';
-import 'api_message.dart';
 
 // register/login по контракту; token при успехе уходит в TokenStore.
 class AuthApi {
-  AuthApi(this.baseUrl, this.tokens);
-  final String baseUrl;
-  final TokenStore tokens;
-  static const _timeout = Duration(seconds: 8);
+  AuthApi(this.api);
+  final ApiClient api;
 
   Future<Result<void>> register(String email, String password, String name) =>
       _post('/auth/register', {'email': email, 'password': password, 'name': name});
@@ -19,31 +12,23 @@ class AuthApi {
   Future<Result<void>> login(String email, String password) =>
       _post('/auth/login', {'email': email, 'password': password});
 
-  Future<void> logout() => tokens.clear();
+  // сервер отвечает одинаково, есть такой аккаунт или нет
+  Future<Result<void>> forgotPassword(String email) =>
+      api.post<void>('/auth/forgot', {'email': email}, (_) {});
+
+  Future<Result<void>> resetPassword(String email, String code, String password) =>
+      _post('/auth/reset', {'email': email, 'code': code, 'password': password});
+
+  Future<void> logout() => api.tokens.clear();
 
   Future<Result<void>> _post(String path, Map<String, Object?> body) async {
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl$path'),
-            headers: {'Content-Type': 'application/json; charset=utf-8'},
-            body: jsonEncode(body),
-          )
-          .timeout(_timeout);
-      if (res.statusCode != 200 && res.statusCode != 201) {
-        return Err(apiMessage(res)); // слой 2: 400 / 401 / 409 из конверта
-      }
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
-      await tokens.save(data['token'] as String); // token в prefs
-      return const Ok(null);
-    } on SocketException {
-      return const Err('Нет сети — повторите попытку');
-    } on TimeoutException {
-      return const Err('Сервер не отвечает');
-    } on FormatException {
-      return const Err('Ответ не тот, что обещан');
-    } on TypeError {
-      return const Err('Ответ не тот, что обещан');
+    final result = await api.post(path, body, (j) => j['token'] as String);
+    switch (result) {
+      case Ok(:final value):
+        await api.tokens.save(value);
+        return const Ok(null);
+      case Err(:final msg, :final offline):
+        return Err(msg, offline: offline);
     }
   }
 }

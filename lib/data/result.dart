@@ -9,6 +9,7 @@ class Ok<T> extends Result<T> {
 }
 
 class Err<T> extends Result<T> {
-  const Err(this.msg);
+  const Err(this.msg, {this.offline = false});
   final String msg;
+  final bool offline; // сервер недоступен: можно взять кэш или отложить запись
 }

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'mascot.dart';
 
 // Переиспользуемый экран ошибки: сообщение + retry. Ошибка никогда не молчит.
 class ErrorView extends StatelessWidget {
@@ -9,20 +11,19 @@ class ErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off, size: 56, color: scheme.error),
-            const SizedBox(height: 12),
+            const Mascot(MascotPose.offline, height: 180),
+            const SizedBox(height: 24),
             Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
+            const SizedBox(height: 24),
             FilledButton.icon(
               onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(LucideIcons.refreshCw),
               label: const Text('Повторить'),
             ),
           ],

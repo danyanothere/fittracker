@@ -10,10 +10,20 @@ String apiMessage(http.Response res) {
     switch (error['code'] as String) {
       case 'VALIDATION_ERROR':
         return 'Отправленные данные недействительны';
+      case 'INVALID_EMAIL':
+        return 'Такой почты не бывает, проверь адрес';
+      case 'EMAIL_DOMAIN':
+        return 'На этот адрес нельзя отправить письмо. Проверь часть после @';
+      case 'WEAK_PASSWORD':
+        return 'Пароль слишком простой, придумай другой';
       case 'UNAUTHORIZED':
-        return 'Неверный email или пароль';
+        return 'Неверная почта или пароль';
       case 'EMAIL_TAKEN':
-        return 'Аккаунт с этим email уже существует';
+        return 'Аккаунт с этой почтой уже есть, войди в него';
+      case 'BAD_CODE':
+        return 'Код неверный или устарел. Запроси новый';
+      case 'EXERCISE_EXISTS':
+        return 'Упражнение с таким названием уже есть';
       case 'NOT_FOUND':
         return 'Запись не существует';
       default:
