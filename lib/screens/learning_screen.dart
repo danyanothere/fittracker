@@ -1,10 +1,15 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../domain/coach.dart';
 import '../domain/recovery_learner.dart';
+import '../data/token_store.dart';
 import '../models/exercise.dart';
+import '../models/forecast.dart';
+import '../models/profile_model.dart';
 import '../models/today_model.dart';
 import '../theme.dart';
 import '../utils/ru_date.dart';
@@ -17,7 +22,7 @@ class LearningTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final r = context.watch<TodayModel>().learning;
+    final stats = context.watch<TodayModel>().accuracy();
     return Pressable(
       onTap: () => context.push('/today/learning'),
       child: Card(
@@ -32,9 +37,9 @@ class LearningTile extends StatelessWidget {
                     Text('Как восстанавливаешься ты',
                         style: Theme.of(context).textTheme.titleMedium),
                     Text(
-                      r.checks.isEmpty
+                      stats.total == 0
                           ? 'Макс учится по твоим ответам'
-                          : 'Прогноз совпал ${r.hits} из ${r.checks.length}',
+                          : 'Прогноз совпал ${stats.hits} из ${stats.total}',
                       style: TextStyle(color: context.c.muted),
                     ),
                   ],
@@ -53,9 +58,29 @@ class LearningTile extends StatelessWidget {
 class LearningScreen extends StatelessWidget {
   const LearningScreen({super.key});
 
+  Future<void> _export(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final forecasts = context.read<ProfileModel>().forecasts;
+    final id = await TokenStore().userId(); // номер вместо имени
+    final csv = forecastsCsv(forecasts, participant: 'U$id');
+    try {
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(utf8.encode(csv), mimeType: 'text/csv')],
+        fileNameOverrides: ['fittrack_U$id.csv'],
+      ));
+    } catch (e) {
+      debugPrint('Выгрузка: $e');
+      messenger.showSnackBar(const SnackBar(content: Text('Не получилось выгрузить таблицу')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final r = context.watch<TodayModel>().learning;
+    final today = context.watch<TodayModel>();
+    final r = today.learning;
+    final stats = today.accuracy();
+    final all = today.accuracy(tellingOnly: false);
+    final plans = today.comparePlans();
     final text = Theme.of(context).textTheme;
     final muted = TextStyle(color: context.c.muted);
     return Scaffold(
@@ -64,13 +89,36 @@ class LearningScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
         children: [
           MaxSays(Coach.learning(r)),
-          if (r.checks.isNotEmpty) ...[
-            const SizedBox(height: 32),
-            Text('${r.hits} из ${r.checks.length}',
+          const SizedBox(height: 32),
+          if (stats.total == 0)
+            Text(
+              'Журнал начнётся с первого утреннего опроса после тренировки.',
+              style: muted,
+            )
+          else ...[
+            Text('${stats.hits} из ${stats.total}',
                 style: text.displayMedium?.copyWith(color: context.c.accent)),
             Text('прогнозов совпало с твоими ответами', style: text.titleMedium),
             const SizedBox(height: 4),
-            Text('По общей формуле было бы ${r.standardHits} из ${r.checks.length}', style: muted),
+            Text('Считаем только дни, когда ответ не был ясен заранее', style: muted),
+            const SizedBox(height: 24),
+            _Compare('Совпало', stats.hits, stats.standardHits, header: true),
+            _Compare('Ждал боль зря', stats.falseAlarms, stats.standardFalseAlarms),
+            _Compare('Пропустил боль', stats.missed, stats.standardMissed),
+            const SizedBox(height: 16),
+            Text(
+              'Если всегда отвечать «не болит», совпало бы ${stats.neverHits} из ${stats.total}.\n'
+              'Во все дни после нагрузки: лично ${all.hits}, по общей ${all.standardHits} из ${all.total}.',
+              style: muted,
+            ),
+          ],
+          if (r.pace.isNotEmpty && plans != null) ...[
+            const SizedBox(height: 40),
+            Heading('Что это меняет сегодня', style: text.titleLarge),
+            const SizedBox(height: 8),
+            Text(Coach.difference(plans.own, plans.standard)),
+          ],
+          if (r.answers.isNotEmpty) ...[
             const SizedBox(height: 40),
             Heading('Скорость восстановления', style: text.titleLarge),
             const SizedBox(height: 8),
@@ -90,19 +138,64 @@ class LearningScreen extends StatelessWidget {
                   ],
                 ),
               ),
+          ],
+          if (all.total > 0) ...[
             const SizedBox(height: 32),
             Heading('Прогноз и факт', style: text.titleLarge),
             const SizedBox(height: 8),
-            for (final c in r.checks.reversed.take(12)) _CheckRow(c),
+            for (final c in all.checks.reversed.take(12)) _CheckRow(c),
+            const SizedBox(height: 24),
+            OutlinedButton.icon(
+              onPressed: () => _export(context),
+              icon: const Icon(LucideIcons.share),
+              label: const Text('Выгрузить таблицу'),
+            ),
+            const SizedBox(height: 8),
+            Text('В таблице только прогнозы и ответы, без имени и почты.',
+                style: text.bodySmall?.copyWith(color: context.c.muted)),
           ],
           const SizedBox(height: 32),
           Text(
-            'Каждый прогноз сделан до твоего ответа. Боль в мышцах показывает восстановление '
+            'Прогноз записывается перед опросом. После ответа его уже не изменить, '
+            'даже если добавить тренировку задним числом. Боль в мышцах показывает восстановление '
             'только примерно, это не медицинская оценка.',
             style: text.bodySmall?.copyWith(color: context.c.muted),
           ),
         ],
       ),
+    );
+  }
+}
+
+// Одна строка сравнения: личный прогноз и общая формула на тех же ответах.
+class _Compare extends StatelessWidget {
+  final String label;
+  final int own;
+  final int standard;
+  final bool header;
+  const _Compare(this.label, this.own, this.standard, {this.header = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final small = text.bodySmall?.copyWith(color: context.c.muted);
+    Widget cell(String s, TextStyle? style) =>
+        SizedBox(width: 76, child: Text(s, textAlign: TextAlign.end, style: style));
+    return Column(
+      children: [
+        if (header)
+          Row(children: [const Spacer(), cell('твоя', small), cell('общая', small)]),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Expanded(child: Text(label)),
+              cell('$own', text.titleMedium?.copyWith(color: context.c.accent)),
+              cell('$standard', text.titleMedium),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

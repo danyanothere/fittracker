@@ -14,6 +14,7 @@ import 'package:fit_track/models/today_model.dart';
 import 'package:fit_track/models/training_profile.dart';
 import 'package:fit_track/models/workout_model.dart';
 import 'package:fit_track/models/workout_session.dart';
+import 'package:fit_track/screens/learning_screen.dart';
 import 'package:fit_track/screens/new_exercise_screen.dart';
 import 'package:fit_track/screens/readiness_screen.dart';
 import 'package:fit_track/screens/reset_password_screen.dart';
@@ -22,17 +23,20 @@ import 'package:fit_track/screens/week_screen.dart';
 import 'package:fit_track/screens/today_screen.dart';
 import 'package:fit_track/screens/workout_screen.dart';
 import 'package:fit_track/theme.dart';
+import 'dart:ui' as ui;
+import 'package:fit_track/widgets/avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'offline_test.dart' show FakeServer, tokenOf;
+import 'seed.dart';
 
 class _Profiles extends ProfileRepository {
   _Profiles(super.api, super.store);
   @override
   Future<Result<Account>> fetchAccount() async => const Ok((
-        name: 'Тест', email: 't@t.md',
+        name: 'Тест', email: 't@t.md', avatar: null,
         profile: TrainingProfile(goal: Goal.muscle, equipment: EquipmentSet.gym, level: 2),
       ));
   @override
@@ -89,6 +93,77 @@ void main() {
     expect(find.text('ПЛАН НА 7 ДНЕЙ'), findsOneWidget);
     expect(find.text('Макс'), findsOneWidget);
     expect(tester.takeException(), isNull); // нет переполнений
+  });
+
+  testWidgets('новичок: сначала самочувствие, потом тренировка', (tester) async {
+    tester.view.physicalSize = const Size(340, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(setUpModels);
+    await tester.pumpWidget(app(const TodayScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Привет, Тест! Я Макс'), findsOneWidget);
+    double top(String t) => tester.getTopLeft(find.text(t)).dy;
+    expect(top('Как самочувствие?'), lessThan(top('Тренировка дня')));
+    expect(find.textContaining('осстановилось'), findsNothing);
+
+    await tester.runAsync(() async {
+      await profile.saveCheckIn(CheckIn(day: monday));
+    });
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Жми «Начать тренировку»'), findsOneWidget);
+    expect(top('Самочувствие учтено'), greaterThan(top('Тренировка дня')));
+
+    // старая запись вручную не считается тренировкой по плану
+    WorkoutSession done(String source) => WorkoutSession(
+        id: 0, day: DateTime(2026, 12, 19), durationMin: 40, source: source,
+        exercises: const ['Планка']);
+    await tester.runAsync(() => diary.add(done('manual')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Жми «Начать тренировку»'), findsOneWidget);
+    await tester.runAsync(() => diary.add(done('daily')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Жми «Начать тренировку»'), findsNothing);
+  });
+
+  testWidgets('фото обрезается до квадрата 256', (tester) async {
+    await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      Canvas(recorder).drawColor(Colors.red, BlendMode.src);
+      final wide = await recorder.endRecording().toImage(600, 300);
+      final bytes = await wide.toByteData(format: ui.ImageByteFormat.png);
+      final out = await squarePng(bytes!.buffer.asUint8List());
+      final image = await decodeImageFromList(out);
+      expect((image.width, image.height), (256, 256));
+    });
+  });
+
+  testWidgets('прогноз замирает до опроса, а поздняя тренировка его не меняет', (tester) async {
+    tester.view.physicalSize = const Size(340, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() async {
+      await setUpModels();
+      WorkoutSession legs(int day) => WorkoutSession(
+            id: 0, day: DateTime(2026, 12, day), durationMin: 40, entries: [
+              ExerciseEntry(exerciseId: named('Приседания со штангой').id, name: 'Приседания',
+                  muscleGroup: 'Ноги', sets: List.filled(8, const SetEntry(weight: 60, reps: 8))),
+            ]);
+      await diary.add(legs(20));
+      await today.freezeForecast();
+      await profile.saveCheckIn(CheckIn(day: monday, sore: const {'Ноги'}));
+      final before = today.accuracy(tellingOnly: false);
+      expect(before.checks.where((c) => c.muscle == 'Ноги').single.hit, isTrue);
+      final value = profile.forecasts.single.muscles['Ноги']!.own;
+      await diary.add(legs(19));
+      await today.freezeForecast();
+      expect(profile.forecasts.single.muscles['Ноги']!.own, value);
+    });
+    await tester.pumpWidget(app(const LearningScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Ждал боль зря'), findsOneWidget);
+    expect(find.text('Выгрузить таблицу'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('замена меняет упражнение на другое из той же группы', (tester) async {

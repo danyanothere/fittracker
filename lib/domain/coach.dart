@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import '../models/exercise.dart';
+import '../models/training_profile.dart';
+import '../utils/ru_date.dart';
 import 'daily_planner.dart';
 import 'recovery_learner.dart';
 
@@ -32,6 +35,29 @@ class Coach {
           if ((readiness[m] ?? 1) < DailyPlanner.readyAt) m,
       ]..sort((a, b) => readiness[a]!.compareTo(readiness[b]!));
 
+  // «ноги, грудь и спину»
+  static String _on(List<String> muscles) =>
+      list([for (final m in muscles) m == 'Спина' ? 'Спину' : m]);
+
+  // Первый вход: дневник пуст, говорить о восстановлении ещё рано.
+  // Каждый раз называет один следующий шаг.
+  static String welcome(String name, TrainingProfile p, DailyPlan plan, {bool answered = false}) {
+    if (answered && plan.type == PlanType.strength) {
+      return 'Самочувствие учёл. Жми «Начать тренировку», покажу упражнение и вес. '
+          'После каждого подхода нажимай «Подход готов».';
+    }
+    if (answered) return today(plan, const {});
+    final hello = 'Привет, ${name.trim().split(RegExp(r'\s+')).first}! Я Макс, твой тренер. '
+        'Настройки получил: ${p.goal.label.toLowerCase()}, ${p.equipment.label.toLowerCase()}, '
+        '${plural(p.daysPerWeek, 'раз', 'раза', 'раз')} в неделю.';
+    if (plan.type == PlanType.strength && plan.focus.isNotEmpty) {
+      return '$hello Первую тренировку собрал на ${_on(plan.focus)}. '
+          'Отметь самочувствие, и я её подстрою.';
+    }
+    final why = plan.reasons.firstOrNull;
+    return why == null ? hello : '$hello ${why.text}.';
+  }
+
   static String today(DailyPlan plan, Map<String, double> readiness) {
     final why = plan.reasons.firstOrNull;
     // матч, самочувствие и график важнее пересказа мышц
@@ -43,9 +69,9 @@ class Coach {
     }
     if (plan.focus.isEmpty) return 'Сегодня лёгкая тренировка.';
     final rest = tired(readiness).where((m) => !plan.focus.contains(m)).toList();
-    if (rest.isEmpty) return 'Сегодня ${list(plan.focus)}. Остальное тоже восстановилось.';
+    if (rest.isEmpty) return 'Сегодня тренируем ${_on(plan.focus)}. Все мышцы успели отдохнуть.';
     final verb = rest.length > 1 || _plural.contains(rest.first) ? 'отдыхают' : 'отдыхает';
-    return 'Сегодня ${list(plan.focus)}. ${_capital(list(rest))} ещё $verb.';
+    return 'Сегодня тренируем ${_on(plan.focus)}. ${_capital(list(rest))} ещё $verb.';
   }
 
   // «Ноги восстанавливаются на 25% дольше обычного»
@@ -78,6 +104,22 @@ class Coach {
     return '$m у тебя $verb ${pace(m, r.percent(m))}. План это уже учитывает.';
   }
 
+  // чем план по личной скорости отличается от плана по общей формуле
+  static String difference(DailyPlan own, DailyPlan standard) {
+    if (own.type != standard.type) {
+      return 'По общей формуле сегодня: ${standard.title.toLowerCase()}. '
+          'По твоей: ${own.title.toLowerCase()}.';
+    }
+    if (!setEquals(own.focus.toSet(), standard.focus.toSet())) {
+      return 'По общей формуле сегодня: ${list(standard.focus)}. По твоей: ${list(own.focus)}.';
+    }
+    String scheme(DailyPlan p) => [for (final i in p.items) '${i.exercise.id}x${i.sets}'].join();
+    if (scheme(own) != scheme(standard)) {
+      return 'Мышцы те же, но упражнения или число подходов подобраны под тебя.';
+    }
+    return 'Сегодня план такой же, как по общей формуле.';
+  }
+
   static String recovery(
       Map<String, double> readiness, Set<String> sore, int Function(String) daysUntilReady) {
     final waiting = tired(readiness);
@@ -87,7 +129,7 @@ class Coach {
     ];
     final pain = sore.isEmpty ? '' : ' Болит: ${list(sore.toList())}, пока не нагружаем.';
     if (waiting.isEmpty) {
-      return sore.isEmpty ? 'Всё восстановилось, можно нагружать любую мышцу.' : pain.trim();
+      return sore.isEmpty ? 'Мышцы свежие, можно нагружать любую мышцу.' : pain.trim();
     }
     final worst = waiting.first;
     final wait = '${_dative[worst]} нужен отдых: ${readyIn(worst, daysUntilReady(worst))}.';

@@ -10,7 +10,7 @@ import '../domain/daily_planner.dart';
 // Ежедневное напоминание с тренировкой дня. Планируется на неделю вперёд
 // из прогноза и перезаписывается при каждом изменении плана.
 class Reminders extends ChangeNotifier {
-  final _plugin = FlutterLocalNotificationsPlugin();
+  late final _plugin = FlutterLocalNotificationsPlugin();
   bool _ready = false;
   bool _enabled = false;
   int _minutes = 9 * 60; // время от начала суток
@@ -19,13 +19,13 @@ class Reminders extends ChangeNotifier {
   bool get enabled => _enabled;
   int get hour => _minutes ~/ 60;
   int get minute => _minutes % 60;
-  bool get _supported => !kIsWeb && Platform.isAndroid;
+  static bool get supported => !kIsWeb && Platform.isAndroid;
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _enabled = prefs.getBool('reminder_on') ?? false;
     _minutes = prefs.getInt('reminder_minutes') ?? 9 * 60;
-    if (!_supported) return;
+    if (!supported) return;
     try {
       tzdata.initializeTimeZones();
       await _plugin.initialize(
@@ -79,7 +79,7 @@ class Reminders extends ChangeNotifier {
               title: switch (p.type) {
                 PlanType.strength => 'Тренировка дня: ${p.title}',
                 PlanType.recovery => 'Сегодня восстановление',
-                PlanType.match => 'Сегодня матч',
+                PlanType.match => p.title,
               },
               body: '${p.minutes} мин. ${p.items.take(3).map((e) => e.exercise.name).join(', ')}',
             ),

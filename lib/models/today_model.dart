@@ -7,6 +7,7 @@ import '../utils/ru_date.dart';
 import 'catalog_model.dart';
 import 'diary_model.dart';
 import 'exercise.dart';
+import 'forecast.dart';
 import 'profile_model.dart';
 import 'workout_session.dart';
 
@@ -49,6 +50,14 @@ class TodayModel extends ChangeNotifier {
   bool get isForced => _force;
   LearningResult get learning => _learning; // что приложение узнало о восстановлении
 
+  // Точность считается только по журналу: там прогнозы, записанные до ответа.
+  // tellingOnly: без дней, когда ответ был ясен заранее.
+  ForecastStats accuracy({bool tellingOnly = true}) => ForecastStats([
+        for (final f in profile.forecasts.reversed)
+          for (final c in f.checks)
+            if (c.telling || !tellingOnly) c,
+      ]);
+
   // через сколько дней мышца будет готова; 0: уже готова
   int daysUntilReady(String muscle) {
     final planner = _planner;
@@ -67,7 +76,38 @@ class TodayModel extends ChangeNotifier {
     return null;
   }
 
-  DailyPlanner? get _planner {
+  // Записать прогноз на сегодня. Вызывается перед опросом, пока ответа нет.
+  Future<void> freezeForecast() async {
+    final base = _baseRecovery;
+    final last = profile.checkIn;
+    if (base == null || (last != null && daysBetween(last.day, today) == 0)) return;
+    final muscles = {
+      for (final m in trackedMuscles)
+        if (RecoveryLearner.loaded(base, m, today))
+          m: MuscleForecast(
+            own: base.readinessOf(m, today, pace: _learning.pace[m] ?? 1),
+            standard: base.readinessOf(m, today, pace: 1),
+            pace: _learning.pace[m] ?? 1,
+            telling: RecoveryLearner.telling(base, m, today),
+          ),
+    };
+    if (muscles.isEmpty) return;
+    await profile.saveForecast(DayForecast(day: today, madeAt: _clock(), muscles: muscles));
+  }
+
+  // План на сегодня по двум формулам, без ручных замен: видно, что изменило обучение.
+  ({DailyPlan own, DailyPlan standard})? comparePlans() {
+    final own = _planner, standard = _plannerWith(const {});
+    if (own == null || standard == null) return null;
+    return (
+      own: own.plan(today, variant: _variant, force: _force),
+      standard: standard.plan(today, variant: _variant, force: _force),
+    );
+  }
+
+  DailyPlanner? get _planner => _plannerWith(_learning.pace);
+
+  DailyPlanner? _plannerWith(Map<String, double> pace) {
     final p = profile.profile;
     if (p == null || catalog.library.isEmpty || !diary.isLoaded) return null;
     return DailyPlanner(
@@ -76,19 +116,25 @@ class TodayModel extends ChangeNotifier {
       sessions: diary.sessions,
       events: profile.events,
       checkIn: profile.checkIn,
-      pace: _learning.pace,
+      pace: pace,
     );
   }
 
-  LearningResult _learn() {
+  // без личных множителей
+  RecoveryModel? get _baseRecovery {
     final p = profile.profile;
-    if (p == null || catalog.library.isEmpty || !diary.isLoaded) return const LearningResult();
-    final base = RecoveryModel(
+    if (p == null || catalog.library.isEmpty || !diary.isLoaded) return null;
+    return RecoveryModel(
       exercises: catalog.library,
       sessions: diary.sessions,
       events: profile.events,
       sport: p.sport,
     );
+  }
+
+  LearningResult _learn() {
+    final base = _baseRecovery;
+    if (base == null) return const LearningResult();
     return RecoveryLearner.learn(base, profile.checkIns, today);
   }
 

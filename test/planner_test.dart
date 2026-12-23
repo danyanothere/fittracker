@@ -142,7 +142,7 @@ void main() {
       final profile = TrainingProfile(
         goal: Goal.values[r.nextInt(5)],
         equipment: EquipmentSet.values[r.nextInt(3)],
-        sport: Sport.values[r.nextInt(6)],
+        sport: Sport.values[r.nextInt(Sport.values.length)],
         level: 1 + r.nextInt(3),
         daysPerWeek: 1 + r.nextInt(7),
         weightKg: 45 + r.nextInt(80).toDouble(),

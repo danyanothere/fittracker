@@ -7,6 +7,7 @@ import 'package:fit_track/data/local_store.dart';
 import 'package:fit_track/data/result.dart';
 import 'package:fit_track/data/token_store.dart';
 import 'package:fit_track/data/profile_repository.dart';
+import 'package:fit_track/models/forecast.dart';
 import 'package:fit_track/models/profile_model.dart';
 import 'package:fit_track/models/training_profile.dart';
 import 'package:fit_track/models/workout_session.dart';
@@ -24,6 +25,8 @@ class FakeServer {
   bool loseReply = false;
   final sessions = <Map<String, dynamic>>[];
   final events = <Map<String, dynamic>>[];
+  final forecasts = <String, Map<String, dynamic>>{};
+  final log = <String>[]; // порядок запросов PUT
 
   late final client = MockClient((r) async {
     if (!online) throw const SocketException('нет сети');
@@ -37,6 +40,11 @@ class FakeServer {
     if (r.url.path == '/profile') {
       return _json({'name': 'Т', 'email': 't@t.md', 'profile': const TrainingProfile().toJson()});
     }
+    if (r.method == 'PUT') log.add(r.url.path);
+    if (r.url.path.startsWith('/forecasts/')) {
+      return _json(forecasts[r.url.path] = jsonDecode(r.body) as Map<String, dynamic>);
+    }
+    if (r.url.path == '/forecasts') return _json({'items': forecasts.values.toList()});
     if (r.url.path == '/checkins') return _json({'items': []});
     if (r.url.path == '/sport-events') {
       if (r.method == 'GET') return _json({'items': events});
@@ -143,6 +151,54 @@ void main() {
     final log = await profiles.fetchCheckIns();
     expect(log.map((c) => c.day.day), [23, 22]);
     expect(log.last.sore, {'Ноги'});
+  });
+
+  group('журнал прогнозов', () {
+    final day = DateTime(2026, 12, 23);
+    DayForecast forecast(double own) => DayForecast(
+          day: day,
+          madeAt: DateTime.utc(2026, 12, 23, 6),
+          muscles: {
+            'Ноги': MuscleForecast(own: own, standard: 0.9, pace: 1.4, telling: true),
+            'Грудь': const MuscleForecast(own: 0.5, standard: 0.5, pace: 1, telling: false),
+          },
+        );
+
+    test('после ответа прогноз и ответ не меняются', () async {
+      final profiles = ProfileRepository(repo.api, store);
+      await profiles.saveForecast(forecast(0.8));
+      await profiles.saveForecast(forecast(0.5)); // до ответа пересчитать можно
+      await profiles.saveCheckIn(CheckIn(day: day, sore: const {'Ноги'}));
+      await profiles.saveForecast(forecast(0.1));
+      await profiles.saveCheckIn(CheckIn(day: day)); // человек передумал
+      final saved = (await profiles.fetchForecasts()).single;
+      expect(saved.muscles['Ноги']!.own, 0.5);
+      expect(saved.answer, {'Ноги'});
+    });
+
+    test('на сервер прогноз уходит раньше ответа, и без дублей', () async {
+      final profiles = ProfileRepository(repo.api, store);
+      server.online = false;
+      await profiles.saveForecast(forecast(0.5));
+      await profiles.saveCheckIn(CheckIn(day: day, sore: const {'Ноги'}));
+      expect(await profiles.fetchForecasts(), hasLength(1));
+      server.online = true;
+      await profiles.fetchCheckIns();
+      expect(server.log, ['/forecasts/2026-12-23', '/checkins/2026-12-23']);
+      await profiles.fetchForecasts();
+      expect(server.log, hasLength(2));
+    });
+
+    test('итог, ошибки и таблица считаются по одним и тем же ответам', () {
+      final done = forecast(0.5).answered({'Ноги'});
+      final all = ForecastStats(done.checks);
+      expect((all.total, all.hits, all.standardHits, all.neverHits), (2, 1, 0, 1));
+      expect((all.falseAlarms, all.missed), (1, 0));
+      expect((all.standardFalseAlarms, all.standardMissed), (1, 1));
+      final rows = forecastsCsv([done, forecast(0.5)], participant: 'U7').trim().split('\r\n');
+      expect(rows[1], 'U7,2026-12-23,1,2026-12-23T06:00:00.000Z,Ноги,0.500,0.900,1.40,1,0,1,1');
+      expect(rows[3].split(',')[10], ''); // без ответа не ноль, а пусто
+    });
   });
 
   test('поиск по каталогу работает без сети и без учёта регистра', () async {

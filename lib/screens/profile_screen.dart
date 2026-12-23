@@ -12,6 +12,7 @@ import '../models/profile_model.dart';
 import '../models/training_profile.dart';
 import '../utils/ru_date.dart';
 import '../widgets/app_icon.dart';
+import '../widgets/avatar.dart';
 import '../widgets/error_view.dart';
 import '../widgets/section_card.dart';
 
@@ -27,17 +28,8 @@ class ProfileScreen extends StatelessWidget {
     loader.leave();
   }
 
-  static String _initials(String name) => name
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((w) => w.isNotEmpty)
-      .take(2)
-      .map((w) => String.fromCharCode(w.runes.first).toUpperCase())
-      .join();
-
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final model = context.watch<ProfileModel>();
     final reminders = context.watch<Reminders>();
     final settings = context.watch<AppSettings>();
@@ -63,15 +55,11 @@ class ProfileScreen extends StatelessWidget {
             Card(
               child: ListTile(
                 contentPadding: const EdgeInsets.all(18),
-                leading: CircleAvatar(
-                  radius: 28,
-                  backgroundColor: scheme.primaryContainer,
-                  child: Text(_initials(account.name),
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer)),
-                ),
+                leading: Avatar(name: account.name, photo: account.avatar),
                 title: Text(account.name, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 20)),
-                subtitle: Text(account.email),
+                subtitle: Text(account.email, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(LucideIcons.pencil),
+                onTap: () => context.push('/profile/account'),
               ),
             ),
           const SizedBox(height: 24),
@@ -91,7 +79,7 @@ class ProfileScreen extends StatelessWidget {
                 ListTile(
                   contentPadding: tile,
                   leading: const AppIcon(AppIcons.match),
-                  title: const Text('Матчи и спорт'),
+                  title: const Text('Другой спорт'),
                   subtitle: Text(next == null
                       ? (p?.sport ?? Sport.none) == Sport.none
                           ? 'Спорт не выбран'
@@ -108,7 +96,7 @@ class ProfileScreen extends StatelessWidget {
                   trailing: const Icon(LucideIcons.chevronRight),
                   onTap: () => context.push('/profile/measurements'),
                 ),
-                SwitchListTile(
+                if (SleepSource.supported) SwitchListTile(
                   contentPadding: tile,
                   secondary: const Icon(LucideIcons.watch),
                   title: const Text('Сон с часов'),
@@ -120,7 +108,7 @@ class ProfileScreen extends StatelessWidget {
                     if (problem != null && context.mounted) showMessage(context, problem);
                   },
                 ),
-                SwitchListTile(
+                if (Reminders.supported) SwitchListTile(
                   contentPadding: tile,
                   secondary: const Icon(LucideIcons.bell),
                   title: const Text('Напоминание о тренировке дня'),
@@ -131,7 +119,7 @@ class ProfileScreen extends StatelessWidget {
                     }
                   },
                 ),
-                if (reminders.enabled)
+                if (Reminders.supported && reminders.enabled)
                   ListTile(
                     contentPadding: tile,
                     leading: const AppIcon(AppIcons.time),
@@ -187,7 +175,7 @@ class ProfileScreen extends StatelessWidget {
             onPressed: () => _logout(context),
             icon: const Icon(LucideIcons.logOut),
             label: const Text('Выйти'),
-            style: TextButton.styleFrom(foregroundColor: scheme.error),
+            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
           ),
           const SizedBox(height: 24),
           Text(
@@ -195,7 +183,7 @@ class ProfileScreen extends StatelessWidget {
             style: Theme.of(context)
                 .textTheme
                 .bodySmall
-                ?.copyWith(color: scheme.onSurfaceVariant),
+                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ],
       ),

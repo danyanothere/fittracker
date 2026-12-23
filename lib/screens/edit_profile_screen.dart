@@ -66,6 +66,28 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  static const _sportIcons = {
+    Sport.none: LucideIcons.ban,
+    Sport.football: Icons.sports_soccer,
+    Sport.basketball: Icons.sports_basketball,
+    Sport.volleyball: Icons.sports_volleyball,
+    Sport.tennis: Icons.sports_tennis,
+    Sport.hockey: Icons.sports_hockey,
+    Sport.wrestling: Icons.sports_kabaddi,
+    Sport.boxing: Icons.sports_mma,
+    Sport.mma: Icons.front_hand,
+    Sport.karate: Icons.sports_martial_arts,
+    Sport.running: Icons.directions_run,
+    Sport.swimming: Icons.pool,
+    Sport.cycling: Icons.directions_bike,
+    Sport.skiing: Icons.downhill_skiing,
+    Sport.rowing: Icons.rowing,
+    Sport.climbing: LucideIcons.mountain,
+    Sport.gymnastics: Icons.sports_gymnastics,
+    Sport.dance: LucideIcons.music,
+    Sport.other: LucideIcons.medal,
+  };
+
   void _go(int step) {
     setState(() => _step = step);
     _pages.animateToPage(step,
@@ -189,14 +211,27 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         ),
         (
           'Есть другой спорт?',
-          _tiles(const [
-            (Sport.none, 'Нет', null, LucideIcons.ban),
-            (Sport.football, 'Футбол', null, Icons.sports_soccer),
-            (Sport.basketball, 'Баскетбол', null, Icons.sports_basketball),
-            (Sport.running, 'Бег', null, LucideIcons.footprints),
-            (Sport.swimming, 'Плавание', null, LucideIcons.waves),
-            (Sport.other, 'Другой', null, LucideIcons.medal),
-          ], _sport, (v) => _sport = v),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Перед важным днём план побережёт мышцы, которые там работают.',
+                  style: TextStyle(color: context.c.muted)),
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final s in Sport.values)
+                    ChoicePill(
+                      icon: _sportIcons[s]!,
+                      title: s.label,
+                      selected: s == _sport,
+                      onTap: () => setState(() => _sport = s),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
         (
           'Немного о теле',

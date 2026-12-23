@@ -552,7 +552,7 @@ class _Summary extends StatelessWidget {
                     switch (next.type) {
                       PlanType.strength => 'Завтра ${Coach.list(next.focus)}',
                       PlanType.recovery => 'Завтра отдыхаем',
-                      PlanType.match => 'Завтра матч',
+                      PlanType.match => 'Завтра ${next.title.toLowerCase()}',
                     },
                     textAlign: TextAlign.center,
                     style: text.titleMedium,

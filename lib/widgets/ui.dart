@@ -124,6 +124,49 @@ class ChoiceTile extends StatelessWidget {
   }
 }
 
+// Маленькая плитка, когда вариантов много.
+class ChoicePill extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+  const ChoicePill({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        selected: selected,
+        child: Pressable(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            decoration: BoxDecoration(
+              color: selected ? context.c.high : context.c.card,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                  color: selected ? context.c.accent : Colors.transparent, width: 2),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 22, color: selected ? context.c.accent : context.c.muted),
+                const SizedBox(width: 10),
+                Text(title, style: Theme.of(context).textTheme.titleSmall),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
 // Крупное число с кнопками минус и плюс. Удержание кнопки листает быстрее,
 // тап по числу открывает ввод с клавиатуры.
 class BigStepper extends StatelessWidget {

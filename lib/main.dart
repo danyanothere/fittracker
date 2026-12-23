@@ -100,7 +100,8 @@ class FitTrackApp extends StatelessWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: context.watch<AppSettings?>()?.themeMode ?? ThemeMode.dark,
-      themeAnimationDuration: const Duration(milliseconds: 250),
+      // Сразу, без перехода: плавная смена перекрашивала все вкладки на каждом кадре.
+      themeAnimationDuration: Duration.zero,
       // русская локализация — красивый календарь и даты на русском
       locale: const Locale('ru'),
       supportedLocales: const [Locale('ru'), Locale('en')],

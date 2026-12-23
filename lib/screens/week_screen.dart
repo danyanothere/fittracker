@@ -3,7 +3,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import '../domain/coach.dart';
 import '../domain/daily_planner.dart';
+import '../models/profile_model.dart';
 import '../models/today_model.dart';
+import '../models/training_profile.dart';
 import '../theme.dart';
 import '../utils/ru_date.dart';
 import '../widgets/app_icon.dart';
@@ -41,7 +43,7 @@ class WeekScreen extends StatelessWidget {
                 OutlinedButton.icon(
                   onPressed: () => addSportEvent(context),
                   icon: const Icon(LucideIcons.plus),
-                  label: const Text('Добавить матч'),
+                  label: Text('Добавить ${(context.watch<ProfileModel>().profile?.sport ?? Sport.none).event}'),
                 ),
               ],
             ),
@@ -96,7 +98,7 @@ class _DayRow extends StatelessWidget {
   String get _title => switch (plan.type) {
         PlanType.strength => plan.focus.isEmpty ? 'Лёгкая' : Coach.list(plan.focus),
         PlanType.recovery => 'Отдых',
-        PlanType.match => 'Матч',
+        PlanType.match => plan.title,
       };
 
   @override

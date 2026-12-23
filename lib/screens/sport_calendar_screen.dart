@@ -32,7 +32,7 @@ class SportCalendarScreen extends StatelessWidget {
     final events = model.upcoming();
     final sport = model.profile?.sport ?? Sport.none;
     return Scaffold(
-      appBar: AppBar(title: const Heading('Матчи и спорт')),
+      appBar: AppBar(title: const Heading('Другой спорт')),
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(LucideIcons.plus),
         label: const Text('Событие'),
@@ -43,9 +43,9 @@ class SportCalendarScreen extends StatelessWidget {
         children: [
           Text(sport == Sport.none
               ? 'В анкете не выбран спорт. Выбери его, чтобы план знал, какие мышцы беречь.'
-              : 'Накануне матча план не нагружает: '
+              : 'Накануне ${sport.eventOf} план не нагружает: '
                   '${sport.keyMuscles.isEmpty ? 'ограничений нет' : sport.keyMuscles.join(', ').toLowerCase()}. '
-                  'После игры ждёт восстановления.'),
+                  'После него ждёт восстановления.'),
           const SizedBox(height: 16),
           if (events.isEmpty)
             const Padding(
@@ -91,6 +91,7 @@ class _EventFormState extends State<_EventForm> {
   int _intensity = 2;
   bool _weekly = false;
   final _title = TextEditingController();
+  Sport get _sport => context.read<ProfileModel>().profile?.sport ?? Sport.none;
 
   @override
   void dispose() {
@@ -106,9 +107,9 @@ class _EventFormState extends State<_EventForm> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, label: Text('Матч')),
-              ButtonSegment(value: false, label: Text('Тренировка')),
+            segments: [
+              ButtonSegment(value: true, label: Text(_sport.eventTitle)),
+              const ButtonSegment(value: false, label: Text('Тренировка')),
             ],
             selected: {_match},
             onSelectionChanged: (s) => setState(() => _match = s.first),
@@ -160,7 +161,9 @@ class _EventFormState extends State<_EventForm> {
                   id: 0,
                   day: addDays(_day, 7 * i),
                   isMatch: _match,
-                  title: _title.text.trim(),
+                  title: _title.text.trim().isEmpty && _match
+                      ? _sport.eventTitle
+                      : _title.text.trim(),
                   intensity: _intensity,
                 ),
             ]),

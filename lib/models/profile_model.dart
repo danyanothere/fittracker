@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import '../data/profile_repository.dart';
 import '../data/result.dart';
 import '../utils/ru_date.dart';
+import 'forecast.dart';
 import 'training_profile.dart';
 
 // Анкета, самочувствие на сегодня и календарь матчей.
@@ -14,6 +15,7 @@ class ProfileModel extends ChangeNotifier {
   Account? _account;
   List<CheckIn> _checkIns = const []; // новые сверху
   List<SportEvent> _events = const [];
+  List<DayForecast> _forecasts = const []; // новые сверху
 
   bool get isLoading => _loading;
   String? get error => _error;
@@ -21,6 +23,7 @@ class ProfileModel extends ChangeNotifier {
   TrainingProfile? get profile => _account?.profile;
   CheckIn? get checkIn => _checkIns.firstOrNull;
   List<CheckIn> get checkIns => List.unmodifiable(_checkIns);
+  List<DayForecast> get forecasts => List.unmodifiable(_forecasts);
   List<SportEvent> get events => List.unmodifiable(_events);
 
   // вошёл, но анкету ещё не заполнил
@@ -39,6 +42,7 @@ class ProfileModel extends ChangeNotifier {
         _account = value;
         if (await _repository.fetchEvents() case Ok(:final value)) _events = value;
         _checkIns = await _repository.fetchCheckIns();
+        _forecasts = await _repository.fetchForecasts();
       case Err(:final msg):
         _error = msg;
     }
@@ -50,12 +54,18 @@ class ProfileModel extends ChangeNotifier {
     _account = null;
     _checkIns = const [];
     _events = const [];
+    _forecasts = const [];
     _error = null;
     notifyListeners();
   }
 
-  Future<String?> saveProfile(TrainingProfile p) async {
-    switch (await _repository.saveProfile(p)) {
+  Future<String?> saveProfile(TrainingProfile p) => _saved(_repository.saveProfile(p));
+
+  Future<String?> saveAccount(String name, Uint8List? avatar) =>
+      _saved(_repository.saveAccount(name, avatar));
+
+  Future<String?> _saved(Future<Result<Account>> request) async {
+    switch (await request) {
       case Ok(:final value):
         _account = value;
         notifyListeners();
@@ -65,7 +75,19 @@ class ProfileModel extends ChangeNotifier {
     }
   }
 
+  Future<void> saveForecast(DayForecast f) async {
+    _forecasts = [
+      f,
+      for (final old in _forecasts)
+        if (daysBetween(old.day, f.day) != 0) old,
+    ];
+    await _repository.saveForecast(f);
+  }
+
   Future<void> saveCheckIn(CheckIn c) async {
+    _forecasts = [
+      for (final f in _forecasts) daysBetween(f.day, c.day) == 0 ? f.answered(c.sore) : f,
+    ];
     _checkIns = [
       c,
       for (final old in _checkIns)

@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'screens/login_screen.dart';
 import 'screens/today_screen.dart';
 import 'screens/readiness_screen.dart';
+import 'screens/account_screen.dart';
 import 'screens/learning_screen.dart';
 import 'screens/week_screen.dart';
 import 'screens/workout_screen.dart';
@@ -120,6 +121,10 @@ List<RouteBase> buildRoutes() => [
                   GoRoute(
                     path: 'edit',
                     builder: (context, state) => const EditProfileScreen(),
+                  ),
+                  GoRoute(
+                    path: 'account',
+                    builder: (context, state) => const AccountScreen(),
                   ),
                   GoRoute(
                     path: 'measurements',

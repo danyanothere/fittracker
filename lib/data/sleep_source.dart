@@ -10,7 +10,8 @@ typedef Span = (DateTime from, DateTime to);
 // Данные остаются на телефоне: на сервер уходит только оценка сна из опроса.
 class SleepSource extends ChangeNotifier {
   bool enabled = false;
-  final _health = Health();
+  static bool get supported => !kIsWeb && Platform.isAndroid;
+  late final _health = Health();
   static const _types = [HealthDataType.SLEEP_SESSION, HealthDataType.SLEEP_AWAKE];
 
   Future<void> load() async =>
@@ -26,7 +27,7 @@ class SleepSource extends ChangeNotifier {
 
   // null: подключено, иначе что сказать человеку
   Future<String?> connect() async {
-    if (!Platform.isAndroid) return 'Пока работает только на Android';
+    if (!supported) return 'Пока работает только на Android';
     try {
       await _health.configure();
       if (await _health.getHealthConnectSdkStatus() != HealthConnectSdkStatus.sdkAvailable) {
@@ -46,7 +47,7 @@ class SleepSource extends ChangeNotifier {
 
   // сон за ночь перед [day]; null, если данных нет или доступ забрали
   Future<Duration?> lastNight(DateTime day) async {
-    if (!enabled) return null;
+    if (!enabled || !supported) return null;
     try {
       await _health.configure();
       final (from, to) = nightOf(day);

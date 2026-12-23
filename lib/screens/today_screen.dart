@@ -34,29 +34,52 @@ class TodayScreen extends StatelessWidget {
     final today = context.watch<TodayModel>();
     final diary = context.watch<DiaryModel>();
     final plan = today.plan;
+    // ещё ни одной тренировки по плану; пара записей вручную не считается
+    final newcomer = profile.profile != null &&
+        diary.sessions.length < 3 &&
+        diary.sessions.every((s) => s.source != 'daily');
+    final last = profile.checkIn;
+    final answered = last != null && daysBetween(last.day, today.today) == 0;
+    // самочувствие меняет план, поэтому вопрос стоит перед тренировкой
+    final askFirst = !answered && today.doneToday == null;
 
     final Widget body;
     if (plan != null) {
       body = RefreshIndicator(
         onRefresh: () => context.read<AppLoader>().enter(),
-        child: ListView(
+        // Column, а не ListView: блоки не строятся заново при прокрутке
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (diary.isOffline) ...[const _OfflineNote(), const SizedBox(height: 20)],
             // начатый план дня продолжают из главной карточки, а отдельная нужна,
             // если план с тех пор сменился
             if (today.doneToday != null || context.watch<WorkoutModel>().title != plan.title)
               const _ActiveWorkoutCard(),
             // в день отдыха, матча и после тренировки Макс уже есть в карточке
-            if (today.doneToday == null && plan.type == PlanType.strength) ...[
+            if (newcomer && today.doneToday == null) ...[
+              Appear(
+                child: MaxSays(Coach.welcome(
+                    profile.account!.name, profile.profile!, plan,
+                    answered: answered)),
+              ),
+              const SizedBox(height: 24),
+            ] else if (today.doneToday == null && plan.type == PlanType.strength) ...[
               Appear(child: MaxSays(Coach.today(plan, today.readiness))),
               const SizedBox(height: 24),
+            ],
+            if (askFirst) ...[
+              Appear(child: _CheckInCard(today: today, profile: profile)),
+              const SizedBox(height: 20),
             ],
             Appear(
               child: today.doneToday != null ? _DoneHero(today: today) : _PlanHero(plan: plan),
             ),
-            const SizedBox(height: 20),
-            Appear(order: 1, child: _CheckInCard(today: today, profile: profile)),
+            if (!askFirst) ...[
+              const SizedBox(height: 20),
+              Appear(order: 1, child: _CheckInCard(today: today, profile: profile)),
+            ],
             const SizedBox(height: 40),
             if (today.doneToday == null) ...[
               Appear(order: 2, child: _ExercisesCard(plan: plan)),
@@ -65,7 +88,7 @@ class TodayScreen extends StatelessWidget {
             Appear(order: 3, child: _ReadinessTile(today: today)),
             const SizedBox(height: 20),
             Appear(order: 4, child: _WeekTile(today: today)),
-          ],
+          ]),
         ),
       );
     } else {
@@ -171,11 +194,13 @@ class _CheckInCard extends StatelessWidget {
     final check = saved != null && daysBetween(saved.day, today.today) == 0 ? saved : null;
     return Pressable(
       onTap: () async {
+        if (check == null) await today.freezeForecast();
+        if (!context.mounted) return;
         final result = await showCheckInSheet(context, today.today, check);
         if (result == null) return;
         await profile.saveCheckIn(result);
         final note = Coach.feedback([
-          for (final c in today.learning.checks)
+          for (final c in today.accuracy(tellingOnly: false).checks)
             if (daysBetween(c.day, today.today) == 0) c,
         ]);
         if (note != null && context.mounted) {
@@ -187,7 +212,8 @@ class _CheckInCard extends StatelessWidget {
           padding: const EdgeInsets.all(20),
           child: Row(
             children: [
-              AppIcon(check == null ? AppIcons.energy : AppIcons.ready, size: 28),
+              AppIcon(check == null ? AppIcons.energy : AppIcons.ready,
+                  size: 28, color: check == null ? context.c.accent : null),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -284,8 +310,8 @@ class _PlanHero extends StatelessWidget {
         Text(
           switch (plan.type) {
             PlanType.strength => 'Тренировка дня',
-            PlanType.recovery => 'Сегодня отдыхаем',
-            PlanType.match => 'Перед игрой',
+            PlanType.recovery => 'Восстановление',
+            PlanType.match => 'Береги силы',
           },
           style: TextStyle(color: context.c.muted),
         ),
@@ -293,8 +319,8 @@ class _PlanHero extends StatelessWidget {
         Heading(
           switch (plan.type) {
             PlanType.strength => plan.focus.isEmpty ? plan.title : plan.focus.join('\n'),
-            PlanType.recovery => 'Восста-\nновление',
-            PlanType.match => 'День\nматча',
+            PlanType.recovery => 'День\nотдыха',
+            PlanType.match => plan.title.replaceFirst(' ', '\n'),
           },
           style: text.headlineMedium?.copyWith(height: 1.12),
         ),
@@ -356,11 +382,16 @@ class _DoneHero extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     return _HeroFrame(
       figure: const SizedBox(width: 176, child: Mascot(MascotPose.record)),
-      footer: Center(
-        child: TextButton(
-          onPressed: () => context.push('/diary/${session.id}'),
-          child: const Text('Открыть запись'),
-        ),
+      footer: Column(
+        children: [
+          const Text('Завтра утром отметь, что болит. Так я пойму, как быстро '
+              'восстанавливаешься именно ты.'),
+          const SizedBox(height: 12),
+          TextButton(
+            onPressed: () => context.push('/diary/${session.id}'),
+            child: const Text('Открыть запись'),
+          ),
+        ],
       ),
       children: [
         Text('Сегодня', style: TextStyle(color: context.c.accent, fontWeight: FontWeight.w600)),
@@ -378,7 +409,8 @@ class _DoneHero extends StatelessWidget {
         if (next != null) ...[
           const SizedBox(height: 18),
           Text('Завтра', style: TextStyle(color: context.c.muted)),
-          Text(next.title, style: text.titleMedium),
+          Text(next.type == PlanType.recovery ? 'Отдых' : next.title,
+              style: text.titleMedium),
         ],
       ],
     );
@@ -556,7 +588,7 @@ class _ReadinessTile extends StatelessWidget {
                     const SizedBox(height: 8),
                     Text(
                       waiting.isEmpty
-                          ? 'Всё восстановилось'
+                          ? 'Все мышцы свежие'
                           : waiting.length == trackedMuscles.length
                               ? 'Отдыхает всё тело'
                               : 'Отдыхают: ${Coach.list(waiting)}',

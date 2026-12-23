@@ -1,5 +1,6 @@
 import 'package:fit_track/domain/coach.dart';
 import 'package:fit_track/domain/daily_planner.dart';
+import 'package:fit_track/models/training_profile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 DailyPlan _plan(List<String> focus, [List<PlanReason> reasons = const []]) => DailyPlan(
@@ -11,10 +12,21 @@ void main() {
 
   test('Макс называет мышцы дня и кто ещё отдыхает', () {
     expect(Coach.today(_plan(['Ноги', 'Грудь']), {...fresh, 'Спина': 0.6}),
-        'Сегодня ноги и грудь. Спина ещё отдыхает.');
+        'Сегодня тренируем ноги и грудь. Спина ещё отдыхает.');
     expect(Coach.today(_plan(['Ноги']), {...fresh, 'Спина': 0.6, 'Руки': 0.7}),
-        'Сегодня ноги. Спина и руки ещё отдыхают.');
-    expect(Coach.today(_plan(['Ноги']), fresh), contains('восстановилось'));
+        'Сегодня тренируем ноги. Спина и руки ещё отдыхают.');
+    expect(Coach.today(_plan(['Ноги']), fresh), contains('успели отдохнуть'));
+  });
+
+  test('новичка Макс приветствует и не говорит о восстановлении', () {
+    final text = Coach.welcome('Аня Тест',
+        const TrainingProfile(goal: Goal.muscle, equipment: EquipmentSet.gym, daysPerWeek: 4),
+        _plan(['Ноги', 'Спина']));
+    expect(text, startsWith('Привет, Аня! Я Макс'));
+    expect(text, contains('набор мышц, тренажёрный зал, 4 раза в неделю'));
+    expect(text, contains('собрал на ноги и спину.'));
+    expect(text, endsWith('Отметь самочувствие, и я её подстрою.'));
+    expect(text, isNot(contains('восстанов')));
   });
 
   test('про матч и самочувствие Макс говорит в первую очередь', () {

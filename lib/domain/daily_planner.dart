@@ -196,7 +196,7 @@ class DailyPlanner {
     return DailyPlan(
       day: day,
       type: PlanType.match,
-      title: 'День матча',
+      title: 'День ${profile.sport.eventOf}',
       focus: focus,
       items: _mobility(day, focus, count: 4, sets: 1),
       reasons: [
@@ -308,14 +308,15 @@ class DailyPlanner {
       if (matchTomorrow.isNotEmpty)
         PlanReason(
             ReasonKind.sport,
-            'Завтра «${matchTomorrow.first.label}»: не трогаем '
-            '${_list(profile.sport.keyMuscles)} и убираем один подход'),
+            'Завтра «${matchTomorrow.first.label}»: '
+            '${profile.sport.keyMuscles.isEmpty ? '' : 'не трогаем ${_list(profile.sport.keyMuscles)} и '}'
+            'убираем один подход'),
       if (matchYesterday.isNotEmpty && matchTomorrow.isEmpty && profile.sport.keyMuscles.isNotEmpty)
         PlanReason(
             ReasonKind.sport,
             'Вчера был «${matchYesterday.first.label}»: '
             '${_list(profile.sport.keyMuscles)} ещё восстанавливаются'),
-      if (today.isNotEmpty)
+      if (today.isNotEmpty && profile.sport.keyMuscles.isNotEmpty)
         PlanReason(
             ReasonKind.sport,
             'Сегодня ещё «${today.first.label}»: ${_list(profile.sport.keyMuscles)} '

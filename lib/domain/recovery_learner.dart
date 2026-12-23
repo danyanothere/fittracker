@@ -13,6 +13,7 @@ class ForecastCheck {
   final bool expectedSore; // личный прогноз
   final bool standardSore; // прогноз по общей формуле
   final bool sore; // что ответил человек
+  final bool telling; // мог ли ответ чему-то научить
   const ForecastCheck({
     required this.day,
     required this.muscle,
@@ -20,6 +21,7 @@ class ForecastCheck {
     required this.expectedSore,
     required this.standardSore,
     required this.sore,
+    this.telling = true,
   });
   bool get hit => expectedSore == sore;
   bool get standardHit => standardSore == sore;
@@ -60,6 +62,16 @@ class RecoveryLearner {
   static final List<double> _grid = [for (var i = 0; i <= 24; i++) 0.6 + i * 0.05];
   static final int _one = _grid.indexWhere((k) => (k - 1).abs() < 0.001);
 
+  // Мышцу недавно нагружали: есть что прогнозировать.
+  static bool loaded(RecoveryModel base, String muscle, DateTime day) =>
+      base.recentLoad(muscle, day, _window) >= _minLoad;
+
+  // Если мышца должна болеть (или не болеть) при любой скорости, ответ ничему
+  // не учит, а точность завышает.
+  static bool telling(RecoveryModel base, String muscle, DateTime day) =>
+      base.readinessOf(muscle, day, pace: _grid.first) >= soreBelow &&
+      base.readinessOf(muscle, day, pace: _grid.last) < soreBelow;
+
   static LearningResult learn(RecoveryModel base, List<CheckIn> checkIns, DateTime today) {
     final days = [
       for (final c in checkIns)
@@ -75,11 +87,8 @@ class RecoveryLearner {
 
     for (final c in days) {
       for (final m in trackedMuscles) {
-        if (base.recentLoad(m, c.day, _window) < _minLoad) continue;
+        if (!loaded(base, m, c.day) || !telling(base, m, c.day)) continue;
         final byPace = [for (final k in _grid) base.readinessOf(m, c.day, pace: k)];
-        // Если мышца должна болеть (или не болеть) при любой скорости, ответ ничему
-        // не учит, а точность завышает. Такие дни пропускаем.
-        if (byPace.first < soreBelow || byPace.last >= soreBelow) continue;
         final sore = c.sore.contains(m);
         final best = _best(score[m]!, answers[m] ?? 0);
         checks.add(ForecastCheck(
