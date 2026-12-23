@@ -8,12 +8,14 @@ import 'dart:io';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:shelf_router/shelf_router.dart';
+import 'package:shelf_static/shelf_static.dart';
 
 import 'package:server/auth.dart';
 import 'package:server/db.dart';
 import 'package:server/errors.dart';
 import 'package:server/exercises.dart';
 import 'package:server/files.dart';
+import 'package:server/forecasts.dart';
 import 'package:server/measurements.dart';
 import 'package:server/notes.dart';
 import 'package:server/password_reset.dart';
@@ -26,8 +28,19 @@ Future<void> main() async {
   initDb('app.db'); // creates app.db + schema on first start
   initFileStorage('uploads'); // creates uploads/ on first start
 
-  final router =
-      Router(notFoundHandler: (Request r) => notFound('Route not found'))
+  // Веб-версия приложения, если собрана: flutter build web --no-web-resources-cdn
+  final webDir = Directory(Platform.environment['WEB_DIR'] ?? '../build/web');
+  final web = webDir.existsSync()
+      ? createStaticHandler(webDir.path, defaultDocument: 'index.html')
+      : null;
+  Future<Response> site(Request r) async {
+    if (web == null || r.method != 'GET') return notFound('Route not found');
+    final response = await web(r);
+    if (response.statusCode == 404) return notFound('Route not found');
+    return response.change(headers: {'Cache-Control': 'no-cache'});
+  }
+
+  final router = Router(notFoundHandler: site)
         ..get('/health', (Request r) => jsonResponse({'status': 'ok'}))
         ..post('/auth/register', register)
         ..post('/auth/login', login)
@@ -54,8 +67,11 @@ Future<void> main() async {
         // FitTrack: данные для подбора тренировки дня
         ..get('/profile', requireAuth(getProfile))
         ..put('/profile', requireAuth(putProfile))
+        ..put('/account', requireAuth(putAccount))
         ..get('/checkins', requireAuth(listCheckins))
         ..put('/checkins/<day>', requireAuth(putCheckin))
+        ..get('/forecasts', requireAuth(listForecasts))
+        ..put('/forecasts/<day>', requireAuth(putForecast))
         ..get('/sport-events', requireAuth(listEvents))
         ..post('/sport-events', requireAuth(createEvent))
         ..delete('/sport-events/<id>', requireAuth(deleteEvent))

@@ -10,10 +10,15 @@ import 'package:sqlite3/sqlite3.dart';
 import 'auth.dart';
 import 'db.dart';
 import 'errors.dart';
+import 'forecasts.dart';
 
 const _goals = {'strength', 'muscle', 'fatloss', 'endurance', 'health'};
 const _equipment = {'none', 'dumbbells', 'gym'};
-const _sports = {'none', 'football', 'basketball', 'running', 'swimming', 'other'};
+const _sports = {
+  'none', 'football', 'basketball', 'volleyball', 'tennis', 'hockey', 'wrestling',
+  'boxing', 'mma', 'karate', 'running', 'swimming', 'cycling', 'skiing', 'rowing',
+  'climbing', 'gymnastics', 'dance', 'other',
+};
 
 int? _intIn(Object? v, int min, int max) =>
     v is int && v >= min && v <= max ? v : null;
@@ -23,14 +28,43 @@ int? _intIn(Object? v, int min, int max) =>
 /// GET /profile -> 200 {name, email, profile: {...} | null}
 Future<Response> getProfile(Request request) async {
   final id = currentUserId(request);
-  final users = db.select('SELECT name, email FROM users WHERE id = ?', [id]);
+  final users = db.select('SELECT name, email, avatar FROM users WHERE id = ?', [id]);
   if (users.isEmpty) return unauthorized();
   final rows = db.select('SELECT data FROM profiles WHERE user_id = ?', [id]);
   return jsonResponse({
     'name': users.first['name'],
     'email': users.first['email'],
+    'avatar': users.first['avatar'],
     'profile': rows.isEmpty ? null : jsonDecode(rows.first['data'] as String),
   });
+}
+
+const _maxAvatar = 400 * 1024; // длина base64, это картинка до 300 КБ
+
+/// PUT /account {name, avatar: base64 | null} -> 200 как в GET /profile | 400
+Future<Response> putAccount(Request request) async {
+  final body = await readJsonBody(request);
+  final name = body == null ? null : stringField(body, 'name');
+  if (name == null || name.length > 50) return validationError('name is 1..50 characters');
+  final avatar = body!['avatar'];
+  if (avatar != null) {
+    if (avatar is! String || avatar.length > _maxAvatar || !_isPng(avatar)) {
+      return validationError('avatar must be a PNG up to 300 KB');
+    }
+  }
+  db.execute('UPDATE users SET name = ?, avatar = ? WHERE id = ?',
+      [name, avatar, currentUserId(request)]);
+  return getProfile(request);
+}
+
+bool _isPng(String text) {
+  try {
+    final bytes = base64Decode(text);
+    return bytes.length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 &&
+        bytes[2] == 0x4E && bytes[3] == 0x47;
+  } on FormatException {
+    return false;
+  }
 }
 
 /// PUT /profile -> 200 как в GET | 400
@@ -105,11 +139,13 @@ Future<Response> putCheckin(Request request) async {
     return validationError('sleep and energy are 1..5, minutes are 10..180');
   }
   final userId = currentUserId(request);
+  final muscles = sore.whereType<String>().toList();
   db.execute(
     'INSERT OR REPLACE INTO checkins (user_id, day, sleep, energy, sore, minutes) '
     'VALUES (?, ?, ?, ?, ?, ?)',
-    [userId, day, sleep, energy, jsonEncode(sore.whereType<String>().toList()), minutes],
+    [userId, day, sleep, energy, jsonEncode(muscles), minutes],
   );
+  answerForecast(userId, day, muscles);
   return jsonResponse(_checkinJson(
     db.select('SELECT * FROM checkins WHERE user_id = ? AND day = ?', [userId, day]).first,
   ));

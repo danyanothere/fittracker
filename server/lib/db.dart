@@ -102,6 +102,17 @@ void initDb(String path) {
       PRIMARY KEY (user_id, day)
     );
 
+    -- FitTrack: прогнозы болезненности, записанные до ответа
+    CREATE TABLE IF NOT EXISTS forecasts (
+      user_id     INTEGER NOT NULL REFERENCES users (id),
+      day         TEXT    NOT NULL,
+      made_at     TEXT    NOT NULL,
+      received_at TEXT    NOT NULL,
+      muscles     TEXT    NOT NULL,
+      answer      TEXT,
+      PRIMARY KEY (user_id, day)
+    );
+
     -- FitTrack: коды восстановления пароля (хранится только хеш)
     CREATE TABLE IF NOT EXISTS password_resets (
       user_id   INTEGER PRIMARY KEY REFERENCES users (id),
@@ -128,6 +139,7 @@ void _migrate() {
   _addColumn('exercises', 'user_id', 'INTEGER');
   // токены, выданные раньше этого времени (секунды), не принимаются
   _addColumn('users', 'valid_from', 'INTEGER NOT NULL DEFAULT 0');
+  _addColumn('users', 'avatar', 'TEXT'); // PNG в base64
   _addColumn('exercises', 'equipment', "TEXT NOT NULL DEFAULT 'none'");
   _addColumn('exercises', 'level', 'INTEGER NOT NULL DEFAULT 1');
   _addColumn('exercises', 'secondary', "TEXT NOT NULL DEFAULT '{}'");
