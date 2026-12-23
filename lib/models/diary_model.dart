@@ -170,7 +170,13 @@ class DiaryModel extends ChangeNotifier {
 
   // Err при провале, при успехе сохранённая запись
   Future<Result<WorkoutSession>> add(WorkoutSession draft) async {
-    final result = await _repository.create(draft);
+    final Result<WorkoutSession> result;
+    try {
+      result = await _repository.create(draft);
+    } catch (e, stack) {
+      debugPrint('Тренировка не сохранилась: $e\n$stack');
+      return const Err('Не получилось сохранить. Тренировка на месте, попробуй ещё раз');
+    }
     if (result case Ok(:final value)) {
       _sessions = [value, ..._sessions]..sort((a, b) => b.day.compareTo(a.day));
       _offline = value.isPending;

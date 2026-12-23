@@ -63,7 +63,7 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
 
   Future<void> _cancel() async {
     final ok = await confirm(
-        context, 'Отменить тренировку?', 'Отмеченные подходы не сохранятся.', 'Отменить');
+        context, 'Удалить эту тренировку?', 'Отмеченные подходы пропадут.', 'Удалить');
     if (!ok || !mounted) return;
     final workout = context.read<WorkoutModel>();
     _leave();
@@ -161,7 +161,8 @@ class _WorkoutScreenState extends State<WorkoutScreen> {
           if (!allDone)
             TextButton(onPressed: _saving ? null : _finish, child: const Text('Завершить')),
           IconButton(
-              tooltip: 'Отменить тренировку', onPressed: _cancel, icon: const Icon(LucideIcons.x)),
+              tooltip: 'Удалить тренировку',
+              onPressed: _saving ? null : _cancel, icon: const Icon(LucideIcons.x)),
           const SizedBox(width: 4),
         ],
       ),

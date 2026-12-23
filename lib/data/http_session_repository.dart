@@ -18,8 +18,9 @@ class HttpSessionRepository implements SessionRepository {
 
   static WorkoutSession _one(dynamic j) => WorkoutSession.fromJson(j as Map<String, dynamic>);
 
+  // по байту: в браузере 1 << 32 равно нулю, и большое число там не получить
   static String _newClientId() =>
-      List.generate(4, (_) => _random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0')).join();
+      List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
 
   Future<List<WorkoutSession>> _read(String key) async =>
       (await store.readList(key)).map(WorkoutSession.fromJson).toList();
