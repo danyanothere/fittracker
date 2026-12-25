@@ -61,12 +61,14 @@ class LearningScreen extends StatelessWidget {
   Future<void> _export(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     final forecasts = context.read<ProfileModel>().forecasts;
-    final id = await TokenStore().userId(); // номер вместо имени
-    final csv = forecastsCsv(forecasts, participant: 'U$id');
+    final demo = context.read<ProfileModel>().isDemo;
+    // номер вместо имени; демо в таблице не спутать с человеком
+    final id = demo ? 'DEMO' : 'U${await TokenStore().userId()}';
+    final csv = forecastsCsv(forecasts, participant: id);
     try {
       await SharePlus.instance.share(ShareParams(
         files: [XFile.fromData(utf8.encode(csv), mimeType: 'text/csv')],
-        fileNameOverrides: ['fittrack_U$id.csv'],
+        fileNameOverrides: ['fittrack_$id.csv'],
       ));
     } catch (e) {
       debugPrint('Выгрузка: $e');
@@ -88,6 +90,16 @@ class LearningScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
         children: [
+          if (context.watch<ProfileModel>().isDemo) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('Демо-данные. Человека и его ответы смоделировала программа, '
+                    'это не проверка на людях.', style: text.titleSmall),
+              ),
+            ),
+            const SizedBox(height: 24),
+          ],
           MaxSays(Coach.learning(r)),
           const SizedBox(height: 32),
           if (stats.total == 0)

@@ -21,6 +21,8 @@ class ProfileModel extends ChangeNotifier {
   String? get error => _error;
   Account? get account => _account;
   TrainingProfile? get profile => _account?.profile;
+  // аккаунт из server/bin/demo.dart: в нём не человек, а модель
+  bool get isDemo => _account?.email.endsWith('@fittrack.test') ?? false;
   CheckIn? get checkIn => _checkIns.firstOrNull;
   List<CheckIn> get checkIns => List.unmodifiable(_checkIns);
   List<DayForecast> get forecasts => List.unmodifiable(_forecasts);
